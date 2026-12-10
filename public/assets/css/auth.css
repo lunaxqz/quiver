@@ -1,5 +1,5 @@
 /* ==========================================================================
-   QUIVER Sign-In, Stepped Student Sign-Up & Password Change (Claymorphic)
+   QUIVER Sign-In, Student Registration & Password Change
    ========================================================================== */
 
 body.auth {
@@ -10,13 +10,10 @@ body.auth {
 }
 
 .auth-top {
-  max-width: 960px;
-  width: calc(100% - 32px);
-  margin: 20px auto 0;
-  padding: 12px 22px;
-  border-radius: 999px;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: var(--clay-card);
+  padding: 13px var(--s5);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -24,87 +21,87 @@ body.auth {
   flex-wrap: wrap;
 }
 .auth-brand {
-  font-weight: 800;
-  font-size: 18px;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  font-size: 15.5px;
+  letter-spacing: 0.06em;
   text-decoration: none;
   color: var(--ink);
 }
 .auth-tag {
-  font-size: var(--t-sm);
-  color: var(--ink-2);
+  font-size: 12.5px;
+  color: var(--ink-3);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .auth-main {
   width: 100%;
-  max-width: 600px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: 36px var(--s5) var(--s6);
+  padding: 44px var(--s5) var(--s6);
   flex: 1;
-  animation: qFrameIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .auth-hero {
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 .auth-main h1 {
-  font-family: var(--font-ui);
-  font-weight: 800;
-  font-size: 30px;
+  font-family: var(--font-read);
+  font-weight: 500;
+  font-size: 29px;
   line-height: 1.2;
-  letter-spacing: -0.02em;
-  margin-bottom: 8px;
+  letter-spacing: -0.015em;
+  margin-bottom: 6px;
 }
 .auth-lede {
   margin: 0 0 var(--s4);
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .auth-switcher {
   display: flex;
   justify-content: center;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .card {
   background: var(--surface);
-  border-radius: var(--r-card-lg);
-  padding: 30px 32px;
-  box-shadow: var(--clay-card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  padding: 26px 28px;
+  box-shadow: var(--shadow-sm);
 }
 .card h2 {
-  font-family: var(--font-ui);
-  font-weight: 800;
-  font-size: 22px;
-  margin-bottom: 6px;
+  font-family: var(--font-read);
+  font-weight: 500;
+  font-size: 21px;
+  margin-bottom: 4px;
 }
 .card__intro {
   color: var(--ink-2);
-  font-size: 14px;
-  margin-bottom: 22px;
+  font-size: 13.5px;
+  margin-bottom: 18px;
 }
 .card__foot {
   border-top: 1px solid var(--line);
-  margin-top: var(--s5);
-  padding-top: var(--s4);
-  color: var(--ink-2);
-  font-size: 13px;
+  margin-top: var(--s4);
+  padding-top: 14px;
+  color: var(--ink-3);
+  font-size: 12.5px;
   margin-bottom: 0;
 }
 
 .row2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 12px;
 }
 .row2 .field {
-  margin-bottom: 18px;
+  margin-bottom: 15px;
 }
 
 .actions {
@@ -113,14 +110,14 @@ body.auth {
   justify-content: space-between;
   gap: var(--s3);
   flex-wrap: wrap;
-  margin-top: 22px;
+  margin-top: 20px;
 }
 .actions--full .btn--primary {
-  flex: 1 1 220px;
+  flex: 1 1 200px;
 }
 .auth-link {
-  font-size: var(--t-sm);
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -130,12 +127,13 @@ body.auth {
 }
 
 .privacy-well {
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  font-size: 13px;
+  padding: 12px 14px;
+  border-radius: var(--r-row);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
   color: var(--ink-2);
+  line-height: 1.45;
   margin: var(--s3) 0;
 }
 .privacy-well strong {
@@ -144,32 +142,28 @@ body.auth {
 
 .auth-foot {
   text-align: center;
-  margin-top: var(--s5);
-  font-size: 12.5px;
+  margin-top: 20px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
 .auth-narrow {
-  max-width: 540px;
+  max-width: 460px;
   margin: 0 auto;
 }
 .auth-narrow h1 {
-  font-size: 28px;
+  font-size: 27px;
 }
 
 @media (max-width: 640px) {
-  .auth-top {
-    border-radius: 24px;
-    padding: 12px 16px;
-  }
   .auth-main {
-    padding-top: 24px;
+    padding-top: 28px;
   }
   .auth-main h1 {
     font-size: 25px;
   }
   .card {
-    padding: 24px 20px;
+    padding: 22px 18px;
   }
   .row2 {
     grid-template-columns: 1fr;

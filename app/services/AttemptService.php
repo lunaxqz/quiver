@@ -29,22 +29,24 @@ final class AttemptService
     public static function homeForStudent(int $studentId, ?string $nowUtc = null): array
     {
         $now = $nowUtc ?? utc_now();
+        self::finalizeOverdueForStudent($studentId, null, $now);
         $classes = ClassService::listForStudent($studentId);
         if (!$classes) {
             return [];
         }
 
         // Closed quizzes are left out unless the student has already started or submitted an attempt.
+        // Finished quizzes archived after score release remain visible to students who took them so they keep their receipt & score.
         $stmt = db()->prepare(
-            "SELECT q.id, q.class_id, q.title, q.opens_at, q.closes_at, q.duration_min, q.max_attempts
+            "SELECT q.id, q.class_id, q.title, q.status, q.opens_at, q.closes_at, q.duration_min, q.max_attempts
                FROM quizzes q
                JOIN class_memberships m ON m.class_id = q.class_id AND m.student_id = ? AND m.removed_at IS NULL
                JOIN classes c ON c.id = q.class_id AND c.archived_at IS NULL
-              WHERE q.status = 'published'
-                AND (q.closes_at > ? OR EXISTS (
-                    SELECT 1 FROM quiz_attempts a
-                     WHERE a.quiz_id = q.id AND a.student_id = ? AND a.status <> 'voided'
-                ))
+              WHERE (q.status = 'published' AND q.closes_at > ?)
+                 OR (q.status IN ('published', 'archived') AND EXISTS (
+                     SELECT 1 FROM quiz_attempts a
+                      WHERE a.quiz_id = q.id AND a.student_id = ? AND a.status <> 'voided'
+                 ))
               ORDER BY q.closes_at, q.id"
         );
         $stmt->execute([$studentId, $now, $studentId]);
@@ -67,6 +69,7 @@ final class AttemptService
     public static function startInfo(int $studentId, int $quizId, ?string $nowUtc = null): ?array
     {
         $now = $nowUtc ?? utc_now();
+        self::finalizeOverdueForStudent($studentId, $quizId, $now);
         $quiz = self::visibleQuiz($studentId, $quizId);
         if ($quiz === null) {
             return null;
@@ -220,7 +223,9 @@ final class AttemptService
                FROM quiz_attempts a
                JOIN quizzes q ON q.id = a.quiz_id
                JOIN classes c ON c.id = q.class_id
-              WHERE a.id = ? AND a.student_id = ?"
+               JOIN class_memberships m ON m.class_id = q.class_id AND m.student_id = a.student_id
+              WHERE a.id = ? AND a.student_id = ?
+                AND m.removed_at IS NULL AND c.archived_at IS NULL"
         );
         $a->execute([$attemptId, $studentId]);
         $att = $a->fetch();
@@ -358,11 +363,15 @@ final class AttemptService
         $pdo = db();
         $pdo->beginTransaction();
         try {
-            // 1 & 2. Lock attempt row and verify ownership.
+            // 1 & 2. Lock attempt row and verify ownership + active class membership.
             $lock = $pdo->prepare(
-                'SELECT id, quiz_id, status, deadline_at, last_seen_at
-                   FROM quiz_attempts
-                  WHERE id = ? AND student_id = ?
+                'SELECT a.id, a.quiz_id, a.status, a.deadline_at, a.last_seen_at
+                   FROM quiz_attempts a
+                   JOIN quizzes q ON q.id = a.quiz_id
+                   JOIN classes c ON c.id = q.class_id
+                   JOIN class_memberships m ON m.class_id = q.class_id AND m.student_id = a.student_id
+                  WHERE a.id = ? AND a.student_id = ?
+                    AND m.removed_at IS NULL AND c.archived_at IS NULL
                   FOR UPDATE'
             );
             $lock->execute([$attemptId, $studentId]);
@@ -729,6 +738,110 @@ final class AttemptService
     }
 
     /**
+     * Sweeps overdue `in_progress` attempts for a single student (optionally scoped to one quiz)
+     * so the student home and start screens never get stuck waiting for a teacher page load.
+     */
+    public static function finalizeOverdueForStudent(int $studentId, ?int $quizId = null, ?string $nowUtc = null): int
+    {
+        $now = $nowUtc ?? utc_now();
+        $utc = new DateTimeZone('UTC');
+        $cutoff = (new DateTimeImmutable($now, $utc))->modify('-15 seconds')->format('Y-m-d H:i:s');
+
+        $pdo = db();
+        $where = ["a.student_id = ?", "a.status = 'in_progress'", 'a.deadline_at < ?'];
+        $args  = [$studentId, $cutoff];
+        if ($quizId !== null) {
+            $where[] = 'a.quiz_id = ?';
+            $args[]  = $quizId;
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT a.id
+               FROM quiz_attempts a
+              WHERE ' . implode(' AND ', $where) . '
+              ORDER BY a.deadline_at ASC, a.id ASC'
+        );
+        $stmt->execute($args);
+        $overdueRows = $stmt->fetchAll();
+
+        $count = 0;
+        foreach ($overdueRows as $row) {
+            $pdo->beginTransaction();
+            try {
+                $lock = $pdo->prepare(
+                    "SELECT a.*, q.score_release, q.review_release, q.release_at
+                       FROM quiz_attempts a
+                       JOIN quizzes q ON q.id = a.quiz_id
+                      WHERE a.id = ? AND a.student_id = ? AND a.status = 'in_progress'
+                      FOR UPDATE"
+                );
+                $lock->execute([(int) $row['id'], $studentId]);
+                $att = $lock->fetch();
+                if ($att === false) {
+                    $pdo->rollBack();
+                    continue;
+                }
+                self::finalizeInTransaction($pdo, $att, 'timeout', (string) $att['deadline_at'], $now);
+                $pdo->commit();
+                $count++;
+            } catch (Throwable $t) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $t;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Immediately finalizes any active `in_progress` attempts for a student being removed from a class.
+     */
+    public static function finalizeInProgressForClassStudent(int $classId, int $studentId, ?string $nowUtc = null): int
+    {
+        $now = $nowUtc ?? utc_now();
+        $pdo = db();
+        $stmt = $pdo->prepare(
+            "SELECT a.id
+               FROM quiz_attempts a
+               JOIN quizzes q ON q.id = a.quiz_id
+              WHERE q.class_id = ? AND a.student_id = ? AND a.status = 'in_progress'"
+        );
+        $stmt->execute([$classId, $studentId]);
+        $rows = $stmt->fetchAll();
+
+        $count = 0;
+        foreach ($rows as $row) {
+            $pdo->beginTransaction();
+            try {
+                $lock = $pdo->prepare(
+                    "SELECT a.*, q.score_release, q.review_release, q.release_at
+                       FROM quiz_attempts a
+                       JOIN quizzes q ON q.id = a.quiz_id
+                      WHERE a.id = ? AND a.status = 'in_progress'
+                      FOR UPDATE"
+                );
+                $lock->execute([(int) $row['id']]);
+                $att = $lock->fetch();
+                if ($att === false) {
+                    $pdo->rollBack();
+                    continue;
+                }
+                self::finalizeInTransaction($pdo, $att, 'teacher', $now, $now);
+                $pdo->commit();
+                $count++;
+            } catch (Throwable $t) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $t;
+            }
+        }
+        return $count;
+    }
+
+    /**
      * Core finalization logic executed inside an active transaction where `quiz_attempts` row `$att` is locked `FOR UPDATE`.
      *
      * @return array{status: string, score: float}
@@ -765,7 +878,9 @@ final class AttemptService
             $qid = (int) $o['quiz_question_id'];
             if ((int) $o['is_correct'] === 1) {
                 $correctIdsByQ[$qid][] = (int) $o['id'];
-                $acceptedTextByQ[$qid][] = mb_strtolower(trim((string) $o['label']));
+                $normKey = trim((string) $o['label']);
+                $normKey = preg_replace('/\s+/u', ' ', $normKey) ?? $normKey;
+                $acceptedTextByQ[$qid][] = mb_strtolower($normKey);
             }
         }
 
@@ -851,8 +966,22 @@ final class AttemptService
                 } elseif ($existing !== null && $existing['points_awarded'] !== null) {
                     // Already graded.
                     $totalScore += (float) $existing['points_awarded'];
+                } elseif ($qType === 'short') {
+                    // Auto-score short answer when it matches an accepted key (case-insensitive, collapsed spaces).
+                    $normalized = mb_strtolower(preg_replace('/\s+/u', ' ', $trimmed) ?? $trimmed);
+                    if (in_array($normalized, $acceptedTextByQ[$qid] ?? [], true)) {
+                        if ($existing === null) {
+                            $insResp->execute([$attemptId, $qid, $rawText, $qPts, $qPts, $nowUtc]);
+                        } else {
+                            $updResp->execute([$qPts, $qPts, $nowUtc, (int) $existing['id']]);
+                        }
+                        $totalScore += $qPts;
+                    } else {
+                        // Unmatched non-blank short answer routes to teacher grading for review / partial credit.
+                        $hasUngradedWritten = true;
+                    }
                 } else {
-                    // Non-blank written response requires teacher grading (responses row already exists).
+                    // Non-blank essay response requires teacher grading (responses row already exists).
                     $hasUngradedWritten = true;
                 }
             }
@@ -1255,13 +1384,14 @@ final class AttemptService
         );
         $stmt->execute([$now, $now, (int) $q['id'], $studentId]);
         $u = $stmt->fetch();
-        $q['phase']             = quiz_phase($q['opens_at'], $q['closes_at'], $now);
+        $isArchived             = ($q['status'] ?? 'published') === 'archived';
+        $q['phase']             = $isArchived ? 'closed' : quiz_phase($q['opens_at'], $q['closes_at'], $now);
         $q['attempts_used']     = (int) ($u['used'] ?? 0);
-        $q['running_id']        = $u['running_id'] !== null ? (int) $u['running_id'] : null;
-        $q['running_deadline']  = $u['running_deadline'];
+        $q['running_id']        = !$isArchived && $u['running_id'] !== null ? (int) $u['running_id'] : null;
+        $q['running_deadline']  = !$isArchived ? $u['running_deadline'] : null;
         $q['last_completed_id'] = $u['last_completed_id'] !== null ? (int) $u['last_completed_id'] : null;
-        $q['can_start']         = $q['running_id'] !== null
-            || ($q['phase'] === 'open' && $q['attempts_used'] < (int) $q['max_attempts']);
+        $q['can_start']         = !$isArchived && ($q['running_id'] !== null
+            || ($q['phase'] === 'open' && $q['attempts_used'] < (int) $q['max_attempts']));
         return $q;
     }
 }

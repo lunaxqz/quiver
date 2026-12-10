@@ -23,14 +23,15 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
+$isAdmin   = ($user['role'] ?? '') === 'admin';
 
 $requestedQuizId = (int) ($_GET['quiz_id'] ?? $_GET['id'] ?? 0);
-$quizzes         = GradingService::listQuizzesForGrading($teacherId);
+$quizzes         = GradingService::listQuizzesForGrading($teacherId, $isAdmin);
 
 if ($requestedQuizId > 0) {
-    $workspace = GradingService::workspace($requestedQuizId, $teacherId);
+    $workspace = GradingService::workspace($requestedQuizId, $teacherId, $isAdmin);
     if ($workspace === null) {
         // Return 404 (never 403) when a teacher tries to open another teacher's quiz or a nonexistent quiz.
         abort_404();
@@ -38,7 +39,7 @@ if ($requestedQuizId > 0) {
     $activeQuizId = $requestedQuizId;
 } elseif (!empty($quizzes)) {
     $activeQuizId = (int) $quizzes[0]['id'];
-    $workspace    = GradingService::workspace($activeQuizId, $teacherId);
+    $workspace    = GradingService::workspace($activeQuizId, $teacherId, $isAdmin);
 } else {
     $activeQuizId = 0;
     $workspace    = null;
@@ -71,10 +72,12 @@ $subtitle = 'Grading · ' . e($quizMeta['class_label'])
     . ' · <span id="hdr-submitted-count">' . $submittedCount . ' of ' . $rosterCount . '</span> submitted'
     . ' · <span id="hdr-pending-count">' . $pendingCount . ' written response' . ($pendingCount === 1 ? '' : 's') . ' pending</span>';
 
-$statusMarkHtml = '<div class="grading-head-right" id="hdr-status-mark">'
+$statusMarkHtml = '<div class="grading-head-right">'
+    . '<span id="hdr-status-mark">'
     . ($pendingCount > 0
         ? status_mark('attention', 'Needs grading')
         : status_mark('complete', 'All graded'))
+    . '</span>'
     . ' <a class="btn btn--pill btn--sm" href="/teacher/reports.php?quiz_id=' . (int) $quizMeta['id'] . '">Review &amp; release &rarr;</a>'
     . '</div>';
 
@@ -93,14 +96,15 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
 <?php if (count($quizzes) > 1): ?>
   <form class="grading-quiz-switcher" method="get" action="/teacher/grading.php">
     <label class="grading-quiz-switcher__label" for="quiz_switcher_select">Quiz:</label>
-    <select class="input grading-quiz-switcher__select" id="quiz_switcher_select" name="quiz_id" data-autosubmit-quiz>
+    <select class="input grading-quiz-switcher__select" id="quiz_switcher_select" name="quiz_id" data-autosubmit>
       <?php foreach ($quizzes as $qz):
           $qId = (int) $qz['id'];
           $qPending = (int) $qz['pending_written_count'];
           $qClass = trim(($qz['course_code'] ?? '') . (($qz['section'] ?? '') !== '' ? ', ' . $qz['section'] : ''), ', ');
+          $qOwner = $isAdmin && !empty($qz['owner_name']) ? ' · ' . $qz['owner_name'] : '';
       ?>
         <option value="<?= $qId ?>"<?= $qId === $activeQuizId ? ' selected' : '' ?>>
-          <?= e($qz['title']) ?> (<?= e($qClass !== '' ? $qClass : $qz['class_name']) ?> · <?= $qPending > 0 ? $qPending . ' pending' : 'all graded' ?>)
+          <?= e($qz['title']) ?> (<?= e(($qClass !== '' ? $qClass : $qz['class_name']) . $qOwner) ?> · <?= $qPending > 0 ? $qPending . ' pending' : 'all graded' ?>)
         </option>
       <?php endforeach; ?>
     </select>
@@ -342,8 +346,9 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
 </div>
 
 <script id="grading-initial-data" type="application/json"><?= json_encode([
-    'csrf_token' => csrf_token(),
-    'workspace'  => $workspace,
+    'csrf_token'         => csrf_token(),
+    'initial_attempt_id' => (int) ($_GET['attempt_id'] ?? 0),
+    'workspace'          => $workspace,
 ], $jsonFlags) ?></script>
 <script src="/assets/js/grading.js" defer></script>
 <?php teacher_end();

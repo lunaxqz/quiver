@@ -58,13 +58,18 @@ try {
     $listB = QuizService::listForTeacher($teacherB['id']);
     check('teacher B\'s quiz list does not include teacher A\'s quiz', count($listB['items']) === 0);
 
-    // Settings update & Timezone test: 08:00 Manila = 00:00 UTC
+    // Settings update & Timezone test: 08:00 Manila = 00:00 UTC (using a future date so publishing passes)
+    $futureDate = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->modify('+7 days');
+    $futureYmd  = $futureDate->format('Y-m-d');
+    $expectedOpensUtc = $futureYmd . ' 00:00:00';
+    $expectedWindow   = $futureDate->format('D d M') . ' · 8:00 AM – 9:00 AM';
+
     QuizService::saveSettings($quizA, $teacherA['id'], [
         'title' => 'Updated Quiz A',
         'class_id' => $classA,
         'instructions' => 'Read carefully.',
-        'opens_at_manila' => '2026-11-09T08:00',
-        'closes_at_manila' => '2026-11-09T09:00',
+        'opens_at_manila' => $futureYmd . 'T08:00',
+        'closes_at_manila' => $futureYmd . 'T09:00',
         'duration_min' => 50,
         'max_attempts' => 2,
         'score_policy' => 'latest',
@@ -74,8 +79,8 @@ try {
 
     $saved = QuizService::find($quizA, $teacherA['id']);
     check('teacher A can update draft quiz settings', $saved['title'] === 'Updated Quiz A' && (int) $saved['duration_min'] === 50 && (int) $saved['max_attempts'] === 2 && $saved['score_policy'] === 'latest');
-    check('dates are stored in UTC: 08:00 Manila is stored as 00:00 UTC', $saved['opens_at'] === '2026-11-09 00:00:00');
-    check('window is displayed in Manila time matching Figma', $saved['window_formatted'] === 'Mon 09 Nov · 08:00–09:00');
+    check('dates are stored in UTC: 08:00 Manila is stored as 00:00 UTC', $saved['opens_at'] === $expectedOpensUtc);
+    check('window is displayed in Manila time matching Figma', $saved['window_formatted'] === $expectedWindow);
 
     // Archive and restore
     QuizService::setArchived($quizA, $teacherA['id'], true);
@@ -99,9 +104,12 @@ try {
     $insOpt->execute([$bankQ2, 'True', 1, 1]);
     $insOpt->execute([$bankQ2, 'False', 0, 2]);
 
-    // 2. Add bank questions to draft
+    // 2. Add bank questions to draft (and confirm duplicate re-add is skipped)
     $addedCount = QuizService::addBankQuestions($quizA, $teacherA['id'], [$bankQ1, $bankQ2]);
     check('copy-on-add successfully copies bank questions into quiz_questions', $addedCount === 2);
+
+    $dupAddedCount = QuizService::addBankQuestions($quizA, $teacherA['id'], [$bankQ1, $bankQ2]);
+    check('re-adding already-copied bank questions is skipped (no duplicates)', $dupAddedCount === 0 && count(QuizService::getQuestions($quizA)) === 2);
 
     $copiedQs = QuizService::getQuestions($quizA);
     check('quiz questions count matches added questions', count($copiedQs) === 2);
@@ -112,7 +120,15 @@ try {
     $freshCopied = QuizService::getQuestions($quizA);
     check('mutating bank question does NOT alter quiz copy', $freshCopied[0]['prompt'] === 'What is default gateway?' && (float) $freshCopied[0]['points'] === 2.00);
 
-    // 4. Inline points editing & Reordering
+    // 4. Inline points editing (including extreme bounds clamping) & Reordering
+    QuizService::updateQuestionPoints($quizA, $teacherA['id'], (int) $freshCopied[0]['id'], 5000.00);
+    $clampedHigh = QuizService::getQuestions($quizA);
+    check('inline points over 100 are clamped to 100.00 (no MySQL overflow)', (float) $clampedHigh[0]['points'] === 100.00);
+
+    QuizService::updateQuestionPoints($quizA, $teacherA['id'], (int) $freshCopied[0]['id'], -5.00);
+    $clampedLow = QuizService::getQuestions($quizA);
+    check('negative inline points are clamped to 0.25', (float) $clampedLow[0]['points'] === 0.25);
+
     QuizService::updateQuestionPoints($quizA, $teacherA['id'], (int) $freshCopied[0]['id'], 3.50);
     $freshCopied = QuizService::getQuestions($quizA);
     check('inline points editing updates quiz question copy points', (float) $freshCopied[0]['points'] === 3.50);
@@ -120,6 +136,24 @@ try {
     QuizService::moveQuestion($quizA, $teacherA['id'], (int) $freshCopied[0]['id'], 'down');
     $reordered = QuizService::getQuestions($quizA);
     check('moving question down swaps positions correctly', (int) $reordered[0]['id'] === (int) $freshCopied[1]['id']);
+
+    // Test drag-and-drop reorderQuestions() and removeQuestion() on SMALLINT UNSIGNED positions
+    QuizService::reorderQuestions($quizA, $teacherA['id'], [(int) $reordered[1]['id'], (int) $reordered[0]['id']]);
+    $afterDrag = QuizService::getQuestions($quizA);
+    check('reorderQuestions updates UNSIGNED positions cleanly without overflow',
+        (int) $afterDrag[0]['id'] === (int) $reordered[1]['id'] && (int) $afterDrag[0]['position'] === 1 && (int) $afterDrag[1]['position'] === 2);
+
+    // Add a 3rd temp question copy and remove the 1st to verify removeQuestion() re-indexing on UNSIGNED positions
+    $insQ->execute([$teacherA['id'], 'true_false', 'Temp question for remove test.', 1.00, null, $now, $now]);
+    $bankQ3 = (int) $pdo->lastInsertId();
+    $insOpt->execute([$bankQ3, 'True', 1, 1]);
+    $insOpt->execute([$bankQ3, 'False', 0, 2]);
+    QuizService::addBankQuestions($quizA, $teacherA['id'], [$bankQ3]);
+    $threeQs = QuizService::getQuestions($quizA);
+    QuizService::removeQuestion($quizA, $teacherA['id'], (int) $threeQs[2]['id']);
+    $afterRemove = QuizService::getQuestions($quizA);
+    check('removeQuestion deletes copy and re-indexes remaining UNSIGNED positions 1..N',
+        count($afterRemove) === 2 && (int) $afterRemove[0]['position'] === 1 && (int) $afterRemove[1]['position'] === 2);
 
     // 5. Blockers and Publish
     $blockers = QuizService::getBlockers($quizA, $teacherA['id']);

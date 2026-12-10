@@ -11,6 +11,19 @@ function utc_now(): string
     return gmdate('Y-m-d H:i:s');
 }
 
+/** Normalizes any valid UTC datetime string into a standard UTC format (defaults to 'Y-m-d H:i:s'). */
+function utc_to_format(?string $utc, string $format = 'Y-m-d H:i:s'): string
+{
+    if ($utc === null || trim($utc) === '') {
+        return utc_now();
+    }
+    try {
+        return (new DateTimeImmutable(trim($utc), new DateTimeZone('UTC')))->format($format);
+    } catch (Throwable) {
+        return utc_now();
+    }
+}
+
 function to_manila(?string $utc, string $format = 'D j M Y, g:i A'): string
 {
     if ($utc === null || $utc === '') {

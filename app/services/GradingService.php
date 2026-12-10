@@ -28,10 +28,11 @@ final class GradingService
      * Counts all pending (ungraded, non-blank) written responses across all quizzes owned by `$teacherId`.
      * Used for the left-rail Grading badge.
      */
-    public static function pendingCountForTeacher(int $teacherId): int
+    public static function pendingCountForTeacher(int $teacherId, bool $isAdmin = false): int
     {
-        AttemptService::finalizeOverdue(null, $teacherId);
+        AttemptService::finalizeOverdue(null, $isAdmin ? null : $teacherId);
 
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = db()->prepare(
             "SELECT COUNT(*)
                FROM responses r
@@ -39,30 +40,32 @@ final class GradingService
                JOIN quiz_questions qq ON qq.id = r.quiz_question_id
                JOIN quizzes q ON q.id = a.quiz_id
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND q.status <> 'archived'
                 AND a.status IN ('submitted', 'graded')
                 AND qq.type IN ('short', 'essay')
                 AND r.points_awarded IS NULL
                 AND TRIM(COALESCE(r.answer_text, '')) <> ''"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         return (int) $stmt->fetchColumn();
     }
 
     /**
-     * Lists published quizzes owned by `$teacherId` that have submitted/graded attempts or written questions,
+     * Lists published quizzes owned by `$teacherId` (or across the school when `$isAdmin`)
+     * that have submitted/graded attempts or written questions,
      * ordered with quizzes that have pending written responses first.
      *
      * @return list<array>
      */
-    public static function listQuizzesForGrading(int $teacherId): array
+    public static function listQuizzesForGrading(int $teacherId, bool $isAdmin = false): array
     {
-        AttemptService::finalizeOverdue(null, $teacherId);
+        AttemptService::finalizeOverdue(null, $isAdmin ? null : $teacherId);
 
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = db()->prepare(
             "SELECT q.id, q.title, q.class_id, q.status, q.opens_at, q.closes_at,
-                    c.name AS class_name, c.course_code, c.section,
+                    c.name AS class_name, c.course_code, c.section, u.full_name AS owner_name,
                     (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS roster_count,
                     (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id AND a.status IN ('submitted', 'graded')) AS submitted_count,
                     (SELECT COUNT(*)
@@ -84,31 +87,34 @@ final class GradingService
                         AND TRIM(COALESCE(r.answer_text, '')) <> '') AS total_written_count
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+               JOIN users u ON u.id = c.teacher_id
+              WHERE {$whereOwner}
                 AND q.status = 'published'
               ORDER BY pending_written_count DESC, q.updated_at DESC, q.id DESC"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         return $stmt->fetchAll();
     }
 
     /**
-     * Builds the complete grading workspace payload for a specific quiz owned by `$teacherId`,
-     * or returns `null` if the quiz does not exist or belongs to another teacher.
+     * Builds the complete grading workspace payload for a specific quiz owned by `$teacherId`
+     * (or any quiz when `$isAdmin`), or returns `null` if not accessible.
      */
-    public static function workspace(int $quizId, int $teacherId): ?array
+    public static function workspace(int $quizId, int $teacherId, bool $isAdmin = false): ?array
     {
-        AttemptService::finalizeOverdue($quizId, $teacherId);
+        AttemptService::finalizeOverdue($quizId, $isAdmin ? null : $teacherId);
 
         $pdo = db();
+        $whereOwner = $isAdmin ? '' : ' AND c.teacher_id = ?';
         $qStmt = $pdo->prepare(
             "SELECT q.id, q.title, q.class_id, q.status, q.opens_at, q.closes_at,
-                    c.name AS class_name, c.course_code, c.section
+                    c.name AS class_name, c.course_code, c.section, u.full_name AS owner_name
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE q.id = ? AND c.teacher_id = ?"
+               JOIN users u ON u.id = c.teacher_id
+              WHERE q.id = ?{$whereOwner}"
         );
-        $qStmt->execute([$quizId, $teacherId]);
+        $qStmt->execute($isAdmin ? [$quizId] : [$quizId, $teacherId]);
         $quiz = $qStmt->fetch();
         if ($quiz === false) {
             return null;
@@ -448,7 +454,8 @@ final class GradingService
         int $teacherId,
         float $points,
         ?string $feedback = null,
-        ?string $nowUtc = null
+        ?string $nowUtc = null,
+        bool $isAdmin = false
     ): array {
         if (!is_finite($points)) {
             return ['result' => 'invalid_points', 'error' => 'Points must be a valid number.'];
@@ -458,6 +465,7 @@ final class GradingService
         $pdo = db();
         $pdo->beginTransaction();
         try {
+            $whereOwner = $isAdmin ? '' : ' AND c.teacher_id = ?';
             $lock = $pdo->prepare(
                 "SELECT r.id AS response_id, r.attempt_id, r.quiz_question_id,
                         r.auto_points, r.points_awarded AS prev_points, r.feedback AS prev_feedback,
@@ -470,12 +478,11 @@ final class GradingService
                    JOIN quiz_questions qq ON qq.id = r.quiz_question_id
                    JOIN quizzes q ON q.id = qq.quiz_id
                    JOIN classes c ON c.id = q.class_id
-                  WHERE r.id = ?
-                    AND c.teacher_id = ?
+                  WHERE r.id = ?{$whereOwner}
                     AND a.status IN ('submitted', 'graded')
                   FOR UPDATE"
             );
-            $lock->execute([$responseId, $teacherId]);
+            $lock->execute($isAdmin ? [$responseId] : [$responseId, $teacherId]);
             $row = $lock->fetch();
             if ($row === false) {
                 $pdo->rollBack();
@@ -579,14 +586,20 @@ final class GradingService
     public static function undoResponse(
         int $responseId,
         int $teacherId,
-        ?float $restorePoints = null,
+        float|null|false $restorePoints = false,
         ?string $restoreFeedback = null,
-        ?string $nowUtc = null
+        ?string $nowUtc = null,
+        bool $isAdmin = false
     ): array {
+        $autoLookupRestore = $restorePoints === false;
+        if ($autoLookupRestore) {
+            $restorePoints = null;
+        }
         $now = $nowUtc ?? utc_now();
         $pdo = db();
         $pdo->beginTransaction();
         try {
+            $whereOwner = $isAdmin ? '' : ' AND c.teacher_id = ?';
             $lock = $pdo->prepare(
                 "SELECT r.id AS response_id, r.attempt_id, r.quiz_question_id,
                         r.auto_points, r.points_awarded, r.feedback,
@@ -598,12 +611,11 @@ final class GradingService
                    JOIN quiz_questions qq ON qq.id = r.quiz_question_id
                    JOIN quizzes q ON q.id = qq.quiz_id
                    JOIN classes c ON c.id = q.class_id
-                  WHERE r.id = ?
-                    AND c.teacher_id = ?
+                  WHERE r.id = ?{$whereOwner}
                     AND a.status IN ('submitted', 'graded')
                   FOR UPDATE"
             );
-            $lock->execute([$responseId, $teacherId]);
+            $lock->execute($isAdmin ? [$responseId] : [$responseId, $teacherId]);
             $row = $lock->fetch();
             if ($row === false) {
                 $pdo->rollBack();
@@ -615,7 +627,7 @@ final class GradingService
             $autoPts   = $row['auto_points'] !== null ? round((float) $row['auto_points'], 2) : null;
 
             // If caller did not pass explicit restore state, look up the second-most-recent grade_event if one exists
-            if ($restorePoints === null && func_num_args() < 3) {
+            if ($autoLookupRestore) {
                 $evStmt = $pdo->prepare(
                     'SELECT points, feedback FROM grade_events WHERE response_id = ? ORDER BY id DESC LIMIT 2'
                 );
@@ -739,18 +751,25 @@ final class GradingService
         $reviewReleaseMode = (string) ($attMeta['review_release'] ?? 'manual');
         $releaseAtUtc      = $attMeta['release_at'] ?? null;
 
-        if ($newStatus === 'graded' && $scoreReleasedAt === null) {
-            if ($scoreReleaseMode === 'on_submission') {
-                $scoreReleasedAt = $nowUtc;
-            } elseif ($scoreReleaseMode === 'scheduled' && $releaseAtUtc !== null && $releaseAtUtc <= $nowUtc) {
-                $scoreReleasedAt = $releaseAtUtc;
+        if ($newStatus !== 'graded') {
+            // If an undo reverted this attempt back to ungraded ('submitted'), withdraw release timestamps
+            // so the student does not see a temporarily dropped partial score until re-graded.
+            $scoreReleasedAt  = null;
+            $reviewReleasedAt = null;
+        } else {
+            if ($scoreReleasedAt === null) {
+                if ($scoreReleaseMode === 'on_submission') {
+                    $scoreReleasedAt = $nowUtc;
+                } elseif ($scoreReleaseMode === 'scheduled' && $releaseAtUtc !== null && $releaseAtUtc <= $nowUtc) {
+                    $scoreReleasedAt = $releaseAtUtc;
+                }
             }
-        }
-        if ($newStatus === 'graded' && $reviewReleasedAt === null) {
-            if ($reviewReleaseMode === 'on_submission') {
-                $reviewReleasedAt = $nowUtc;
-            } elseif ($reviewReleaseMode === 'scheduled' && $releaseAtUtc !== null && $releaseAtUtc <= $nowUtc) {
-                $reviewReleasedAt = $releaseAtUtc;
+            if ($reviewReleasedAt === null) {
+                if ($reviewReleaseMode === 'on_submission') {
+                    $reviewReleasedAt = $nowUtc;
+                } elseif ($reviewReleaseMode === 'scheduled' && $releaseAtUtc !== null && $releaseAtUtc <= $nowUtc) {
+                    $reviewReleasedAt = $releaseAtUtc;
+                }
             }
         }
 

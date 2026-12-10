@@ -5,19 +5,30 @@
   var heroRemainingSec = 0;
   var heroAnchorPerf   = 0;
   var heroTimerInterval = null;
+  var prevHeroKey      = null;
+  var prevHeroCells    = null;
 
-  var rootEl       = document.getElementById('overview-root');
-  var subtitleEl   = document.querySelector('.page-head__sub');
-  var heroMount    = document.getElementById('today-hero-mount');
-  var listMount    = document.getElementById('today-list-mount');
-  var summaryEl    = document.getElementById('overview-summary-line');
-  var weekMount    = document.getElementById('this-week-mount');
+  var rootEl     = document.getElementById('overview-root');
+  var subtitleEl = document.querySelector('.page-head__sub');
+  var heroMount  = document.getElementById('today-hero-mount');
+  var listMount  = document.getElementById('today-list-mount');
+  var summaryEl  = document.getElementById('overview-summary-line');
+  var weekMount  = document.getElementById('this-week-mount');
 
   function formatMMSS(totalSeconds) {
     var sec = Math.max(0, Math.floor(totalSeconds));
     var m = Math.floor(sec / 60);
     var s = sec % 60;
     return (m < 10 ? '0' + m : String(m)) + ':' + (s < 10 ? '0' + s : String(s));
+  }
+
+  function setNumericReadout(el, text) {
+    if (!el) return;
+    if (window.QuiverMotion && typeof window.QuiverMotion.setOdometer === 'function') {
+      window.QuiverMotion.setOdometer(el, text);
+    } else {
+      el.textContent = text;
+    }
   }
 
   function numberWord(n, capitalize) {
@@ -28,15 +39,40 @@
 
   function subtitleForCount(count, classesCount) {
     if (classesCount === 0) {
-      return 'Welcome! Follow the numbered steps below to set up your first class and quiz.';
+      return 'Set up your first class to begin building question banks and scheduling quizzes.';
     }
     if (count === 0) {
-      return 'Nothing needs your attention right now. All your classes are on track.';
+      return 'Nothing needs you today. Everything else is on track.';
     }
     if (count === 1) {
-      return 'One thing needs your attention today. Everything else is on track.';
+      return 'One thing needs you today. Everything else is on track.';
     }
-    return numberWord(count, true) + ' things need your attention today. Everything else is on track.';
+    return numberWord(count, true) + ' things need you today. Everything else is on track.';
+  }
+
+  function captureInitialHeroState() {
+    if (!heroMount || heroMount.hidden) return;
+    var cta = heroMount.querySelector('.today-hero__cta');
+    if (cta) {
+      prevHeroKey = cta.getAttribute('href') || '';
+    }
+    var timerEl = document.getElementById('today-hero-timer');
+    if (timerEl) {
+      timerEl.setAttribute('data-odom-val', (timerEl.textContent || '').trim());
+    }
+    var domCells = heroMount.querySelectorAll('.hero-matrix .hero-cell');
+    if (domCells.length > 0) {
+      prevHeroCells = [];
+      for (var i = 0; i < domCells.length; i++) {
+        if (domCells[i].classList.contains('hero-cell--submitted')) {
+          prevHeroCells.push('submitted');
+        } else if (domCells[i].classList.contains('hero-cell--disconnected')) {
+          prevHeroCells.push('disconnected');
+        } else {
+          prevHeroCells.push('working');
+        }
+      }
+    }
   }
 
   function syncHeroCountdown(seconds) {
@@ -55,7 +91,7 @@
     }
     var elapsed = (performance.now() - heroAnchorPerf) / 1000;
     var left = Math.max(0, Math.round(heroRemainingSec - elapsed));
-    timerEl.textContent = formatMMSS(left);
+    setNumericReadout(timerEl, formatMMSS(left));
   }
 
   function buildStatusMark(state, label) {
@@ -76,30 +112,27 @@
     return span;
   }
 
-  function buildArrowBtn(href, label, extraCls) {
-    var a = document.createElement('a');
-    a.className = 'btn ' + (extraCls || '');
-    a.href = href || '#';
-    var txt = document.createElement('span');
-    txt.textContent = label || 'Open';
-    var arr = document.createElement('span');
-    arr.className = 'btn__arrow';
-    arr.setAttribute('aria-hidden', 'true');
-    arr.textContent = '\u2192';
-    a.appendChild(txt);
-    a.appendChild(arr);
-    return a;
-  }
-
   function renderHero(heroItem) {
     if (!heroMount) {
       return;
     }
-    heroMount.textContent = '';
     if (!heroItem) {
+      heroMount.textContent = '';
       heroMount.hidden = true;
+      prevHeroKey = null;
+      prevHeroCells = null;
       return;
     }
+
+    var nextKey = heroItem.action_href || '';
+    var sameQuiz = (prevHeroKey !== null && prevHeroKey === nextKey);
+    var oldTimerVal = '';
+    var existingTimer = document.getElementById('today-hero-timer');
+    if (sameQuiz && existingTimer) {
+      oldTimerVal = existingTimer.getAttribute('data-odom-val') || (existingTimer.textContent || '').trim();
+    }
+
+    heroMount.textContent = '';
     heroMount.hidden = false;
 
     var sec = document.createElement('section');
@@ -108,7 +141,16 @@
 
     var left = document.createElement('div');
     left.className = 'today-hero__left';
-    left.appendChild(buildStatusMark('attention', 'Closing soon'));
+
+    var eyebrow = document.createElement('div');
+    eyebrow.className = 'today-hero__eyebrow';
+    var pulse = document.createElement('span');
+    pulse.className = 'today-hero__pulse';
+    pulse.setAttribute('aria-hidden', 'true');
+    var ebTxt = document.createElement('span');
+    ebTxt.textContent = 'Closing soon';
+    eyebrow.appendChild(pulse);
+    eyebrow.appendChild(ebTxt);
 
     var h2 = document.createElement('h2');
     h2.className = 'today-hero__headline';
@@ -118,39 +160,78 @@
     meta.className = 'today-hero__meta';
     meta.textContent = heroItem.submeta || '';
 
-    var btn = buildArrowBtn(heroItem.action_href || '#', heroItem.action_label || 'Open live view', 'btn--primary btn--pill');
+    var cta = document.createElement('a');
+    cta.className = 'today-hero__cta';
+    cta.href = heroItem.action_href || '#';
+    cta.textContent = heroItem.action_label || 'Open live view';
 
+    left.appendChild(eyebrow);
     left.appendChild(h2);
     left.appendChild(meta);
-    left.appendChild(btn);
+    left.appendChild(cta);
 
     var right = document.createElement('div');
     right.className = 'today-hero__right';
 
     var tLabel = document.createElement('div');
     tLabel.className = 'today-hero__timer-label';
-    tLabel.textContent = 'Time left before quiz closes';
+    tLabel.textContent = 'Time remaining';
 
     var tVal = document.createElement('div');
     tVal.className = 'today-hero__timer';
     tVal.id = 'today-hero-timer';
-    tVal.textContent = formatMMSS(heroItem.remaining_seconds || 0);
-
-    var counts = document.createElement('div');
-    counts.className = 'today-hero__counts';
-    counts.setAttribute('aria-label', 'Live student progress');
-    var subCnt = Number(heroItem.submitted_count) || 0;
-    var wrkCnt = Number(heroItem.working_count) || 0;
-    var dscCnt = Number(heroItem.disconnected_count) || 0;
-    counts.appendChild(buildStatusMark('complete', subCnt + ' handed in'));
-    counts.appendChild(buildStatusMark('attention', wrkCnt + ' working'));
-    if (dscCnt > 0) {
-      counts.appendChild(buildStatusMark('problem', dscCnt + ' offline'));
+    var initFormatted = formatMMSS(heroItem.remaining_seconds || 0);
+    if (oldTimerVal) {
+      tVal.setAttribute('data-odom-val', oldTimerVal);
+      tVal.textContent = oldTimerVal;
+    } else {
+      tVal.setAttribute('data-odom-val', initFormatted);
+      tVal.textContent = initFormatted;
     }
 
     right.appendChild(tLabel);
     right.appendChild(tVal);
-    right.appendChild(counts);
+
+    var cells = Array.isArray(heroItem.cells) ? heroItem.cells : [];
+    var shown = cells.slice(0, 54);
+    if (shown.length > 0) {
+      var extra = Math.max(0, cells.length - 54);
+      var canSnap = sameQuiz && Array.isArray(prevHeroCells)
+        && (!window.QuiverMotion || window.QuiverMotion.motionAllowed());
+
+      var matrix = document.createElement('div');
+      matrix.className = 'hero-matrix';
+      matrix.setAttribute('aria-label', 'Student submission status');
+
+      for (var c = 0; c < shown.length; c++) {
+        var tile = document.createElement('span');
+        var st = shown[c];
+        var cls = st === 'submitted'
+          ? 'hero-cell--submitted'
+          : (st === 'disconnected' ? 'hero-cell--disconnected' : 'hero-cell--working');
+        var didChange = canSnap && prevHeroCells[c] && prevHeroCells[c] !== st;
+        tile.className = 'hero-cell ' + cls + (didChange ? ' hero-cell--snap' : '');
+        tile.setAttribute('aria-hidden', 'true');
+        matrix.appendChild(tile);
+      }
+
+      if (extra > 0) {
+        var more = document.createElement('span');
+        more.className = 'hero-cell-more';
+        more.textContent = '+' + extra;
+        matrix.appendChild(more);
+      }
+
+      var legend = document.createElement('p');
+      legend.className = 'today-hero__legend';
+      legend.textContent = 'Solid: submitted \u00B7 Outlined: working \u00B7 Dashed: disconnected';
+
+      right.appendChild(matrix);
+      right.appendChild(legend);
+    }
+
+    prevHeroKey = nextKey;
+    prevHeroCells = shown.slice();
 
     sec.appendChild(left);
     sec.appendChild(right);
@@ -166,42 +247,32 @@
     listMount.textContent = '';
 
     if ((!Array.isArray(alsoToday) || alsoToday.length === 0) && !hasHero) {
-      if (summary && summary.classes_count === 0) {
-        var emptyDiv = document.createElement('div');
-        emptyDiv.className = 'state';
-        var eh3 = document.createElement('h3');
-        eh3.textContent = 'Ready for your first class';
-        var ep = document.createElement('p');
-        ep.textContent = 'Start with Step 1: create a class and share the short join code with your students.';
-        var ea = document.createElement('a');
-        ea.className = 'btn btn--primary';
-        ea.href = '/teacher/classes.php';
-        ea.textContent = 'Set up your first class';
-        emptyDiv.appendChild(eh3);
-        emptyDiv.appendChild(ep);
-        emptyDiv.appendChild(ea);
-        listMount.appendChild(emptyDiv);
+      if (!summary || Number(summary.classes_count) === 0) {
         return;
       }
 
       var calm = document.createElement('section');
       calm.className = 'today-calm-card';
+      calm.setAttribute('aria-label', 'Today status');
+
       var cLeft = document.createElement('div');
       cLeft.className = 'today-calm-card__left';
       cLeft.appendChild(buildStatusMark('complete', 'All clear'));
-      var cText = document.createElement('div');
-      var cTitle = document.createElement('p');
-      cTitle.className = 'today-calm-card__title';
-      cTitle.textContent = 'Nothing needs you right now';
+
+      var sep = document.createElement('span');
+      sep.className = 'today-calm-card__sep';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '\u00B7';
+
       var cSub = document.createElement('p');
       cSub.className = 'today-calm-card__sub';
       cSub.textContent = 'All open quizzes, written grading, and score releases are up to date.';
-      cText.appendChild(cTitle);
-      cText.appendChild(cSub);
-      cLeft.appendChild(cText);
+
+      cLeft.appendChild(sep);
+      cLeft.appendChild(cSub);
 
       var cBtn = document.createElement('a');
-      cBtn.className = 'btn btn--pill';
+      cBtn.className = 'btn btn--sm';
       cBtn.href = '/teacher/quizzes.php';
       cBtn.textContent = 'View quizzes';
 
@@ -217,11 +288,11 @@
 
     var card = document.createElement('section');
     card.className = 'today-card';
-    card.setAttribute('aria-label', hasHero ? 'Also today' : 'Needs your attention today');
+    card.setAttribute('aria-label', hasHero ? 'Also today' : 'Needs attention today');
 
     var head = document.createElement('div');
     head.className = 'today-card__head';
-    head.textContent = hasHero ? 'Also on your list today' : 'Needs your attention today';
+    head.textContent = hasHero ? 'Also today' : 'Needs attention today';
 
     var ul = document.createElement('ul');
     ul.className = 'today-list';
@@ -242,7 +313,11 @@
 
       var actCell = document.createElement('div');
       actCell.className = 'today-row__action';
-      actCell.appendChild(buildArrowBtn(item.action_href || '#', item.action_label || 'Open', 'btn--sm'));
+      var actBtn = document.createElement('a');
+      actBtn.className = 'btn btn--sm';
+      actBtn.href = item.action_href || '#';
+      actBtn.textContent = item.action_label || 'Open';
+      actCell.appendChild(actBtn);
 
       li.appendChild(markCell);
       li.appendChild(detailCell);
@@ -253,6 +328,10 @@
     card.appendChild(head);
     card.appendChild(ul);
     listMount.appendChild(card);
+
+    if (window.QuiverMotion && typeof window.QuiverMotion.initReticles === 'function') {
+      window.QuiverMotion.initReticles(listMount);
+    }
   }
 
   function renderSummary(summary) {
@@ -263,9 +342,9 @@
     var s = Number(summary.students_count) || 0;
     var q = Number(summary.active_quizzes_count) || 0;
     summaryEl.textContent =
-      c + ' active ' + (c === 1 ? 'class' : 'classes') + ' \u00B7 ' +
-      s + ' enrolled ' + (s === 1 ? 'student' : 'students') + ' \u00B7 ' +
-      q + ' published ' + (q === 1 ? 'quiz' : 'quizzes');
+      c + ' ' + (c === 1 ? 'class' : 'classes') + ' \u00B7 ' +
+      s + ' ' + (s === 1 ? 'student' : 'students') + ' \u00B7 ' +
+      q + ' active ' + (q === 1 ? 'quiz' : 'quizzes');
   }
 
   function renderThisWeek(thisWeek) {
@@ -276,6 +355,13 @@
     if (!tbody || !Array.isArray(thisWeek) || thisWeek.length === 0) {
       return;
     }
+
+    var prevSubMap = {};
+    var oldCounts = tbody.querySelectorAll('[data-quiz-sub-id]');
+    for (var k = 0; k < oldCounts.length; k++) {
+      prevSubMap[oldCounts[k].getAttribute('data-quiz-sub-id')] = (oldCounts[k].getAttribute('data-odom-val') || oldCounts[k].textContent || '').trim();
+    }
+
     tbody.textContent = '';
     for (var i = 0; i < thisWeek.length; i++) {
       var r = thisWeek[i];
@@ -284,33 +370,44 @@
 
       var tdQuiz = document.createElement('td');
       var a = document.createElement('a');
-      a.className = 'week-quiz-title';
+      a.className = 'cell-primary';
       a.href = quizHref;
       a.textContent = r.title || '';
       var meta = document.createElement('span');
-      meta.className = 'week-quiz-meta';
+      meta.className = 'table__sub';
       meta.textContent = r.class_meta || '';
       tdQuiz.appendChild(a);
       tdQuiz.appendChild(meta);
 
       var rawLbl = r.status_label || '';
-      var plainLbl = rawLbl === 'Open' ? 'Open now' : (rawLbl === 'Scheduled' ? 'Not open yet' : rawLbl);
       var tdStatus = document.createElement('td');
-      tdStatus.appendChild(buildStatusMark(r.status_state || 'neutral', plainLbl));
+      tdStatus.appendChild(buildStatusMark(r.status_state || 'neutral', rawLbl));
 
       var tdWin = document.createElement('td');
-      tdWin.textContent = r.window_label || '';
+      var winSpan = document.createElement('span');
+      winSpan.className = 'muted-sm';
+      winSpan.textContent = r.window_label || '';
+      tdWin.appendChild(winSpan);
 
       var tdSub = document.createElement('td');
       var wrap = document.createElement('div');
       wrap.className = 'week-sub-wrap';
       var countSpan = document.createElement('span');
-      countSpan.textContent = (r.submitted_count || 0) + ' / ' + (r.roster_count || 0);
+      countSpan.className = 'week-sub-count';
+      var subKey = String(r.id || i);
+      var nextCountText = (r.submitted_count || 0) + ' / ' + (r.roster_count || 0);
+      countSpan.setAttribute('data-quiz-sub-id', subKey);
+      if (prevSubMap[subKey]) {
+        countSpan.setAttribute('data-odom-val', prevSubMap[subKey]);
+        countSpan.textContent = prevSubMap[subKey];
+      }
+      setNumericReadout(countSpan, nextCountText);
+
       var bar = document.createElement('span');
       bar.className = 'week-bar';
       bar.setAttribute('aria-hidden', 'true');
       var fill = document.createElement('span');
-      fill.className = 'week-bar__fill';
+      fill.className = 'week-bar__fill progress-fill';
       fill.style.width = Math.max(0, Math.min(100, Number(r.progress_pct) || 0)) + '%';
       bar.appendChild(fill);
       wrap.appendChild(countSpan);
@@ -318,11 +415,15 @@
       tdSub.appendChild(wrap);
 
       var actTxt = rawLbl === 'Open' ? 'Live view'
-        : (rawLbl === 'Needs grading' ? 'Grade answers'
-        : (rawLbl === 'Graded' ? 'Share scores' : 'Preview'));
-      var isPrim = rawLbl === 'Open' || rawLbl === 'Needs grading';
+        : (rawLbl === 'Needs grading' ? 'Grade'
+        : (rawLbl === 'Graded' ? 'Release' : 'View'));
       var tdAct = document.createElement('td');
-      tdAct.appendChild(buildArrowBtn(quizHref, actTxt, isPrim ? 'btn--sm btn--primary' : 'btn--sm'));
+      tdAct.className = 'col-right';
+      var actLink = document.createElement('a');
+      actLink.className = 'row-action-link';
+      actLink.href = quizHref;
+      actLink.textContent = actTxt + ' \u2192';
+      tdAct.appendChild(actLink);
 
       tr.appendChild(tdQuiz);
       tr.appendChild(tdStatus);
@@ -353,6 +454,10 @@
       headers: { 'Accept': 'application/json' }
     })
       .then(function (res) {
+        if (res.status === 401) {
+          window.location.href = '/login.php';
+          return null;
+        }
         if (!res.ok) {
           return null;
         }
@@ -381,6 +486,7 @@
   }
 
   if (rootEl) {
+    captureInitialHeroState();
     var initSec = Number(rootEl.getAttribute('data-hero-remaining') || '0');
     if (initSec > 0) {
       syncHeroCountdown(initSec);

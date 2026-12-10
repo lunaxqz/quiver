@@ -20,7 +20,7 @@ declare(strict_types=1);
  *     - Must have at least 1 correct answer marked ("Question {N} has no correct answer").
  *     - Single & true_false cannot have more than 1 correct answer ("Question {N} has multiple correct answers").
  */
-function quiz_blockers(array $quiz, array $questions): array
+function quiz_blockers(array $quiz, array $questions, ?string $nowUtc = null): array
 {
     $blockers = [];
 
@@ -38,16 +38,32 @@ function quiz_blockers(array $quiz, array $questions): array
     $opensAt = $quiz['opens_at'] ?? null;
     $closesAt = $quiz['closes_at'] ?? null;
 
+    $utc = new DateTimeZone('UTC');
+    $nowTs = $nowUtc !== null
+        ? (new DateTimeImmutable($nowUtc, $utc))->getTimestamp()
+        : time();
+
     if (empty($opensAt) || empty($closesAt)) {
         $blockers[] = 'Opening and closing schedule dates are required.';
     } else {
-        $opensTime = is_numeric($opensAt) ? (int) $opensAt : strtotime((string) $opensAt);
-        $closesTime = is_numeric($closesAt) ? (int) $closesAt : strtotime((string) $closesAt);
+        try {
+            $opensTime = is_numeric($opensAt)
+                ? (int) $opensAt
+                : (new DateTimeImmutable((string) $opensAt, $utc))->getTimestamp();
+            $closesTime = is_numeric($closesAt)
+                ? (int) $closesAt
+                : (new DateTimeImmutable((string) $closesAt, $utc))->getTimestamp();
+        } catch (Throwable) {
+            $opensTime = false;
+            $closesTime = false;
+        }
 
         if ($opensTime === false || $closesTime === false) {
             $blockers[] = 'Invalid schedule dates.';
         } elseif ($closesTime <= $opensTime) {
             $blockers[] = 'Closes before it opens.';
+        } elseif ($closesTime <= $nowTs) {
+            $blockers[] = 'Closing time must be in the future before publishing.';
         }
     }
 

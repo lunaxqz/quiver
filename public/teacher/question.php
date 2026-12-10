@@ -4,14 +4,15 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
+$isAdmin   = ($user['role'] ?? '') === 'admin';
 
-// Editing an existing question? It must be this teacher's, otherwise "not found".
+// Editing an existing question? It must be owned by this teacher (or accessible to admin), otherwise "not found".
 $id = isset($_GET['id']) ? (int) $_GET['id'] : (int) post_str('id');
 $existing = null;
 if ($id > 0) {
-    $existing = QuestionService::find($id, $teacherId);
+    $existing = QuestionService::find($id, $teacherId, $isAdmin);
     if ($existing === null) {
         abort_404();
     }
@@ -19,19 +20,21 @@ if ($id > 0) {
 
 // Starting values for the form.
 $form = [
-    'type'    => $existing['type'] ?? 'single',
-    'prompt'  => $existing['prompt'] ?? '',
-    'points'  => $existing ? rtrim(rtrim(number_format((float) $existing['points'], 2, '.', ''), '0'), '.') : '1',
-    'options' => array_fill(0, QuestionService::MAX_OPTIONS, ['label' => '', 'correct' => false]),
-    'tf'      => '',
+    'type'     => $existing['type'] ?? 'single',
+    'prompt'   => $existing['prompt'] ?? '',
+    'points'   => $existing ? rtrim(rtrim(number_format((float) $existing['points'], 2, '.', ''), '0'), '.') : '1',
+    'options'  => array_fill(0, QuestionService::MAX_OPTIONS, ['label' => '', 'correct' => false]),
+    'tf'       => '',
     'accepted' => [],
-    'rubric'  => $existing['rubric'] ?? '',
-    'tags'    => $existing['tags'] ?? [],
+    'rubric'   => $existing['rubric'] ?? '',
+    'tags'     => $existing['tags'] ?? [],
 ];
 if ($existing) {
     if ($existing['type'] === 'true_false') {
         foreach ($existing['options'] as $o) {
-            if ((int) $o['is_correct'] === 1) { $form['tf'] = strtolower($o['label']) === 'true' ? 'true' : 'false'; }
+            if ((int) $o['is_correct'] === 1) {
+                $form['tf'] = strtolower($o['label']) === 'true' ? 'true' : 'false';
+            }
         }
     } elseif ($existing['type'] === 'short') {
         $form['accepted'] = array_map(static fn($o) => $o['label'], $existing['options']);
@@ -45,6 +48,14 @@ $errors = [];
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_verify();
+    $postAction = post_str('action');
+
+    if ($postAction === 'delete' && $existing !== null) {
+        QuestionService::delete((int) $existing['id'], $teacherId, $isAdmin);
+        flash_set('Question deleted from the bank. Quizzes that copied it keep their own copies.');
+        redirect('/teacher/bank.php');
+    }
+
     // The type of an existing question never changes; a new one takes it from the form.
     $form['type']   = $existing['type'] ?? post_str('type');
     $form['prompt'] = post_str('prompt');
@@ -59,7 +70,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
     }
     $form['accepted'] = array_values($acc);
-    $form['tags']   = QuestionService::parseTags(post_str('tags'));
+    $form['tags']     = QuestionService::parseTags(post_str('tags'));
 
     $labels  = $_POST['option'] ?? [];
     $correct = $form['type'] === 'multi'
@@ -75,10 +86,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $errors = QuestionService::validate($form);
     if (!$errors) {
         $savedId = QuestionService::save($teacherId, $existing ? (int) $existing['id'] : null, [
-            'type' => $form['type'], 'prompt' => $form['prompt'], 'points' => number_format((float) $form['points'], 2, '.', ''),
-            'options' => $form['options'], 'tf' => $form['tf'], 'tags' => $form['tags'],
-            'accepted' => $form['accepted'], 'rubric' => $form['rubric'],
-        ]);
+            'type'     => $form['type'],
+            'prompt'   => $form['prompt'],
+            'points'   => number_format((float) $form['points'], 2, '.', ''),
+            'options'  => $form['options'],
+            'tf'       => $form['tf'],
+            'tags'     => $form['tags'],
+            'accepted' => $form['accepted'],
+            'rubric'   => $form['rubric'],
+        ], $isAdmin);
         flash_set($existing ? 'Question saved.' : 'Question created.');
         redirect('/teacher/question.php?id=' . $savedId);
     }
@@ -89,11 +105,22 @@ $used     = (int) ($existing['used_in'] ?? 0);
 
 $crumb = '<a href="/teacher/bank.php">Question bank</a>'
        . ($form['tags'] ? ' / ' . e($form['tags'][0]) : '')
-       . ($existing ? ' / ' . e(mb_strimwidth($existing['prompt'], 0, 40, '…')) : ' / New question');
+       . ($existing ? ' / ' . e(mb_strimwidth($existing['prompt'], 0, 40, '…')) : ' / New question')
+       . ($isAdmin && $existing && !empty($existing['author_name']) ? ' · Author: ' . e((string) $existing['author_name']) : '');
+
+$headerBtns = '<div class="btn-row"><a class="btn btn--pill" href="/teacher/bank.php">Back to bank</a>';
+if ($existing !== null) {
+    $headerBtns .= '<button class="btn btn--danger btn--pill" type="submit" form="delete-question-form">Delete</button>';
+}
+$headerBtns .= '</div>';
 
 teacher_start(
-    $existing ? 'Edit question' : 'New question', 'bank', 'teacher', ['/assets/css/classes.css', '/assets/css/bank.css'],
-    $crumb, '<a class="btn btn--pill" href="/teacher/bank.php">Back to bank</a>'
+    $existing ? 'Edit question' : 'New question',
+    'bank',
+    'teacher',
+    ['/assets/css/classes.css', '/assets/css/bank.css'],
+    $crumb,
+    $headerBtns
 );
 
 if ($existing && !$editable) {
@@ -105,13 +132,18 @@ if ($existing && !$editable) {
 // How many choice rows to draw: four for a new question, otherwise as many as are filled (at least two).
 $last = -1;
 foreach ($form['options'] as $i => $o) {
-    if ($o['label'] !== '') { $last = $i; }
+    if ($o['label'] !== '') {
+        $last = $i;
+    }
 }
 $rowCount = max($existing ? 2 : 4, $last + 1);
 $letters  = 'ABCDEF';
 $hint     = [
-    'single' => 'One correct option.', 'multi' => 'One or more correct options.', 'true_false' => 'Two fixed options: True and False.',
-    'short' => 'Marked automatically against your accepted answers.', 'essay' => 'Marked by you, using the rubric.',
+    'single'     => 'One correct option.',
+    'multi'      => 'One or more correct options.',
+    'true_false' => 'Two fixed options: True and False.',
+    'short'      => 'Marked automatically against your accepted answers.',
+    'essay'      => 'Marked by you, using the rubric.',
 ];
 ?>
 <?php if ($used > 0): ?>
@@ -191,7 +223,7 @@ $hint     = [
         <label class="eyebrow" for="rubric">Marking rubric · what a full-credit answer includes</label>
         <textarea class="input input--area" id="rubric" name="rubric" rows="5" maxlength="5000"<?= isset($errors['rubric']) ? ' aria-invalid="true"' : '' ?>><?= e($form['rubric']) ?></textarea>
         <?php if (isset($errors['rubric'])): ?><p class="field__error" id="rubric-error"><?= e($errors['rubric']) ?></p><?php endif; ?>
-        <p class="field__hint">Only you see the rubric. Essays are marked by hand on the grading screen.</p>
+        <p class="field__hint">Only teachers and administrators see the rubric. Essays are marked by hand on the grading screen.</p>
       </div>
 
       <div class="field">
@@ -221,7 +253,7 @@ $hint     = [
           <?php if ($existing): ?>
             Used in <?= $used ?> quiz<?= $used === 1 ? '' : 'zes' ?>. Saving updates this bank question only. Existing quiz copies and published content remain unchanged; add the updated question to a new draft when needed.
           <?php else: ?>
-            Saving creates a master copy in your bank. A quiz takes its own copy when you add it, so later edits never change an old quiz or grade.
+            Saving creates a master copy in the bank. A quiz takes its own copy when added, so later edits never change an old quiz or grade.
           <?php endif; ?>
         </p>
       </section>
@@ -234,5 +266,14 @@ $hint     = [
     <span class="foot-note" id="dirty" hidden>Unsaved changes</span>
   </div>
 </form>
+
+<?php if ($existing !== null): ?>
+  <form method="post" action="/teacher/question.php" id="delete-question-form" data-confirm="<?= e($used > 0 ? 'Permanently delete this bank question? The ' . $used . ' quiz' . ($used === 1 ? '' : 'zes') . ' using it will keep their own frozen copies.' : 'Permanently delete this bank question? This cannot be undone.') ?>">
+    <?= csrf_field() ?>
+    <input type="hidden" name="id" value="<?= (int) $existing['id'] ?>">
+    <input type="hidden" name="action" value="delete">
+  </form>
+<?php endif; ?>
+
 <script src="/assets/js/question-editor.js" defer></script>
 <?php teacher_end();

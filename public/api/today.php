@@ -2,23 +2,21 @@
 declare(strict_types=1);
 
 /**
- * Teacher Today rail polling endpoint (Day 17).
+ * Teacher & Administrator Today rail polling endpoint (Day 17).
  *
  * Polled every 45 seconds by `/assets/js/overview.js`.
- * Enforces teacher authentication and returns the ranked Today items (max 5),
- * hero card data, summary counts, and the "This week" quiz list scoped strictly to the signed-in teacher.
+ * Enforces teacher/admin authentication and returns the ranked Today items (max 5),
+ * hero card data, summary counts, and the "This week" quiz list.
  */
 
 require_once __DIR__ . '/../../app/bootstrap.php';
 
-$user = current_user();
-if ($user === null || ($user['role'] ?? '') !== 'teacher') {
-    json_out(['error' => 'Not found'], 404);
-}
+$user = require_api_role('teacher', 'admin');
 
-$teacherId = (int) $user['id'];
-$overview  = TodayService::overviewForTeacher($teacherId);
-$pendingBadge = GradingService::pendingCountForTeacher($teacherId);
+$teacherId    = (int) $user['id'];
+$isAdmin      = ($user['role'] ?? '') === 'admin';
+$overview     = TodayService::overviewForTeacher($teacherId, null, 5, $isAdmin);
+$pendingBadge = GradingService::pendingCountForTeacher($teacherId, $isAdmin);
 
 json_out([
     'ok'                  => true,

@@ -4,15 +4,16 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
+$isAdmin   = ($user['role'] ?? '') === 'admin';
 
 $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 if ($id <= 0) {
     abort_404();
 }
 
-$quiz = QuizService::find($id, $teacherId);
+$quiz = QuizService::find($id, $teacherId, $isAdmin);
 if (!$quiz) {
     abort_404();
 }
@@ -20,31 +21,54 @@ if (isset($_GET['view']) && $_GET['view'] === 'live') {
     redirect('/teacher/live.php?quiz_id=' . $id);
 }
 
-$isDraft   = $quiz['status'] === 'draft';
-$classes   = QuizService::activeClassesForTeacher($teacherId);
-$questions = QuizService::getQuestions($id);
-$blockers  = QuizService::getBlockers($id, $teacherId);
+$isDraft    = $quiz['status'] === 'draft';
+$isArchived = $quiz['status'] === 'archived';
+$canDelete  = $isAdmin || $quiz['published_at'] === null;
+$classes    = QuizService::activeClassesForTeacher($teacherId, $isAdmin);
+$questions  = QuizService::getQuestions($id);
+$blockers   = QuizService::getBlockers($id, $teacherId, $isAdmin);
 
 // Handle POST actions
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_verify();
     $action = post_str('action') ?: 'save_settings';
 
-    // Duplicate action is allowed for any status
+    // Lifecycle actions allowed on non-drafts as well
     if ($action === 'duplicate') {
-        $newId = QuizService::duplicateAsVersion($id, $teacherId);
+        $newId = QuizService::duplicateAsVersion($id, $teacherId, $isAdmin);
         flash_set('Quiz duplicated as new draft version.');
         redirect('/teacher/quiz.php?id=' . $newId);
     }
 
-    // All mutating actions require draft status
+    if ($action === 'archive' || $action === 'restore') {
+        try {
+            QuizService::setArchived($id, $teacherId, $action === 'archive', $isAdmin);
+            flash_set($action === 'archive' ? 'Quiz archived.' : 'Quiz restored.');
+        } catch (Throwable $e) {
+            flash_set($e->getMessage(), 'error');
+        }
+        redirect('/teacher/quiz.php?id=' . $id);
+    }
+
+    if ($action === 'delete') {
+        try {
+            QuizService::delete($id, $teacherId, $isAdmin);
+            flash_set('Quiz permanently deleted.');
+            redirect('/teacher/quizzes.php');
+        } catch (Throwable $e) {
+            flash_set($e->getMessage(), 'error');
+            redirect('/teacher/quiz.php?id=' . $id);
+        }
+    }
+
+    // All content-mutating actions require draft status
     if (!$isDraft) {
         flash_set('Published quizzes are frozen and cannot be edited. Duplicate as a new version to make changes.', 'error');
         redirect('/teacher/quiz.php?id=' . $id);
     }
 
     if ($action === 'publish') {
-        $result = QuizService::publish($id, $teacherId);
+        $result = QuizService::publish($id, $teacherId, $isAdmin);
         if ($result['success']) {
             flash_set('Quiz published and frozen. Attempts will open according to schedule.');
         } else {
@@ -58,7 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!is_array($selectedIds) || empty($selectedIds)) {
             flash_set('No questions were selected to add.', 'error');
         } else {
-            $count = QuizService::addBankQuestions($id, $teacherId, $selectedIds);
+            $count = QuizService::addBankQuestions($id, $teacherId, $selectedIds, $isAdmin);
             flash_set("Added {$count} question(s) from Question Bank.");
         }
         redirect('/teacher/quiz.php?id=' . $id);
@@ -67,7 +91,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'update_points') {
         $qId = (int) post_str('quiz_question_id');
         $pts = (float) post_str('points');
-        QuizService::updateQuestionPoints($id, $teacherId, $qId, $pts);
+        QuizService::updateQuestionPoints($id, $teacherId, $qId, $pts, $isAdmin);
 
         if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) || (isset($_SERVER['HTTP_ACCEPT']) && str_contains($_SERVER['HTTP_ACCEPT'], 'application/json'))) {
             json_out(['success' => true]);
@@ -79,7 +103,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $qId = (int) post_str('quiz_question_id');
         $dir = post_str('direction');
         if (in_array($dir, ['up', 'down'], true)) {
-            QuizService::moveQuestion($id, $teacherId, $qId, $dir);
+            QuizService::moveQuestion($id, $teacherId, $qId, $dir, $isAdmin);
         }
         redirect('/teacher/quiz.php?id=' . $id);
     }
@@ -87,7 +111,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'reorder') {
         $orderedIds = json_decode(post_str('ordered_ids'), true);
         if (is_array($orderedIds)) {
-            QuizService::reorderQuestions($id, $teacherId, $orderedIds);
+            QuizService::reorderQuestions($id, $teacherId, $orderedIds, $isAdmin);
         }
         if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) || (isset($_SERVER['HTTP_ACCEPT']) && str_contains($_SERVER['HTTP_ACCEPT'], 'application/json'))) {
             json_out(['success' => true]);
@@ -97,7 +121,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
     if ($action === 'remove_question') {
         $qId = (int) post_str('quiz_question_id');
-        QuizService::removeQuestion($id, $teacherId, $qId);
+        QuizService::removeQuestion($id, $teacherId, $qId, $isAdmin);
         flash_set('Question removed from quiz draft.');
         redirect('/teacher/quiz.php?id=' . $id);
     }
@@ -109,20 +133,32 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $rubric = post_str('rubric');
         $opts   = $_POST['options'] ?? null;
 
-        QuizService::updateQuestionCopy($id, $teacherId, $qId, [
-            'prompt'  => $prompt,
-            'points'  => $pts,
-            'rubric'  => $rubric,
-            'options' => is_array($opts) ? $opts : null,
-        ]);
-        flash_set('Question copy updated.');
+        if (!is_array($opts) && isset($_POST['accepted_answers'])) {
+            $accLines = preg_split('/\R/u', (string) $_POST['accepted_answers']) ?: [];
+            $opts = [];
+            foreach ($accLines as $line) {
+                $opts[] = ['label' => $line, 'is_correct' => 1];
+            }
+        }
+
+        try {
+            QuizService::updateQuestionCopy($id, $teacherId, $qId, [
+                'prompt'  => $prompt,
+                'points'  => $pts,
+                'rubric'  => $rubric,
+                'options' => is_array($opts) ? $opts : null,
+            ], $isAdmin);
+            flash_set('Question copy updated.');
+        } catch (InvalidArgumentException $e) {
+            flash_set($e->getMessage(), 'error');
+        }
         redirect('/teacher/quiz.php?id=' . $id);
     }
 
     // Default: save draft settings
     $form = [
         'title'            => post_str('title'),
-        'class_id'        => (int) post_str('class_id'),
+        'class_id'         => (int) post_str('class_id'),
         'instructions'     => post_str('instructions'),
         'opens_at_manila'  => post_str('opens_at'),
         'closes_at_manila' => post_str('closes_at'),
@@ -133,9 +169,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         'hold_review'      => isset($_POST['hold_review']),
     ];
 
-    $errors = QuizService::validateSettings($form, $teacherId);
+    $errors = QuizService::validateSettings($form, $teacherId, $isAdmin);
     if (!$errors) {
-        QuizService::saveSettings($id, $teacherId, $form);
+        QuizService::saveSettings($id, $teacherId, $form, $isAdmin);
         flash_set('Quiz draft saved.');
         redirect('/teacher/quiz.php?id=' . $id);
     }
@@ -143,44 +179,58 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 // Prepare display values
 $form = [
-    'title'              => $quiz['title'],
-    'class_id'          => $quiz['class_id'],
-    'instructions'       => $quiz['instructions'] ?? "Follow each question's instructions.",
-    'opens_at_manila'    => to_manila_input($quiz['opens_at']),
-    'closes_at_manila'   => to_manila_input($quiz['closes_at']),
-    'duration_min'       => $quiz['duration_min'] ?? 45,
-    'max_attempts'       => $quiz['max_attempts'] ?? 1,
-    'score_policy'       => $quiz['score_policy'] ?? 'highest',
-    'hold_score'         => ($quiz['score_release'] ?? 'manual') === 'manual',
-    'hold_review'        => ($quiz['review_release'] ?? 'manual') === 'manual',
+    'title'            => $quiz['title'],
+    'class_id'         => $quiz['class_id'],
+    'instructions'     => $quiz['instructions'] ?? "Follow each question's instructions.",
+    'opens_at_manila'  => to_manila_input($quiz['opens_at']),
+    'closes_at_manila' => to_manila_input($quiz['closes_at']),
+    'duration_min'     => $quiz['duration_min'] ?? 45,
+    'max_attempts'     => $quiz['max_attempts'] ?? 1,
+    'score_policy'     => $quiz['score_policy'] ?? 'highest',
+    'hold_score'       => ($quiz['score_release'] ?? 'manual') === 'manual',
+    'hold_review'      => ($quiz['review_release'] ?? 'manual') === 'manual',
 ];
 
-// Available bank questions for "+ From bank" modal
-$bankQuestions = $isDraft ? QuizService::getAvailableBankQuestions($teacherId, $id) : [];
+$classIdsInList = array_map(static fn(array $c): int => (int) $c['id'], $classes);
+$hasCurrentClassOption = in_array((int) $form['class_id'], $classIdsInList, true);
 
-// Subtitle / breadcrumb matching Figma:
-// Draft · IT301, Section B · New quiz · Last saved 29 Oct 2026, 12:08
-$classLabel = ($quiz['course_code'] ? $quiz['course_code'] . ', ' : '') . $quiz['section'];
+// Available bank questions for "+ From bank" modal
+$bankQuestions = $isDraft ? QuizService::getAvailableBankQuestions($teacherId, $id, '', '', $isAdmin) : [];
+
+$classLabel = trim(($quiz['course_code'] ? $quiz['course_code'] . ', ' : '') . ($quiz['section'] ?: $quiz['class_name']), ', ');
 $lastSaved  = to_manila($quiz['updated_at'], 'j M Y, H:i');
 $metaParts  = [
-    ucfirst($quiz['status']),
+    ucfirst((string) $quiz['status']),
     $classLabel,
+    $isAdmin && !empty($quiz['owner_name']) ? (string) $quiz['owner_name'] : '',
     $quiz['previous_version_id'] ? 'v' . $quiz['version'] : 'New quiz',
     'Last saved ' . $lastSaved,
 ];
 $sub = '<a href="/teacher/quizzes.php" class="crumb-link">Quizzes</a> · ' . e(implode(' · ', array_filter($metaParts)));
 
-// Header action button: Back to quizzes button is always visible
 $backBtn = '<a class="btn btn--pill" href="/teacher/quizzes.php">‹ Back to quizzes</a>';
-$headerAction = '<div class="header-actions">'
-    . $backBtn
-    . ($isDraft
-        ? ' <button class="btn btn--pill" type="submit" form="quiz-form">Save draft</button>'
-        : ' <form class="inline-form" method="post" action="/teacher/quiz.php">' . csrf_field() . '<input type="hidden" name="id" value="' . $id . '"><input type="hidden" name="action" value="duplicate"><button class="btn btn--pill" type="submit">Duplicate as new version</button></form>')
-    . '</div>';
+$headerAction = '<div class="header-actions">' . $backBtn;
+if ($isDraft) {
+    $headerAction .= ' <button class="btn btn--pill" type="submit" form="quiz-form">Save draft</button>';
+    $headerAction .= ' <button class="btn btn--pill" type="submit" form="archive-quiz-form">Archive draft</button>';
+} else {
+    if ($quiz['phase'] === 'open') {
+        $headerAction .= ' <a class="btn btn--pill" href="/teacher/live.php?quiz_id=' . $id . '">Live view</a>';
+    }
+    if ($quiz['published_at'] !== null) {
+        $headerAction .= ' <a class="btn btn--pill" href="/teacher/reports.php?quiz_id=' . $id . '">Reports &amp; release</a>';
+    }
+    $headerAction .= ' <button class="btn btn--pill" type="submit" form="duplicate-quiz-form">Duplicate as new version</button>';
+}
+if ($canDelete) {
+    $headerAction .= ' <button class="btn btn--danger btn--pill" type="submit" form="delete-quiz-form">Delete</button>';
+}
+$headerAction .= '</div>';
 
 teacher_start(
-    $quiz['title'], 'quizzes', 'teacher',
+    $quiz['title'],
+    'quizzes',
+    'teacher',
     ['/assets/css/classes.css', '/assets/css/bank.css', '/assets/css/quizzes.css'],
     $sub,
     $headerAction
@@ -189,7 +239,11 @@ teacher_start(
 
 <?php if (!$isDraft): ?>
   <div class="alert alert--notice" role="status">
-    <strong>Published quiz is frozen.</strong> Quiz content and settings cannot be edited directly. To adjust this quiz, duplicate it as a new version.
+    <?php if ($isArchived): ?>
+      <strong>Archived quiz record.</strong> All settings, question copies, and student submissions remain preserved. Restore this quiz to return it to active listings, or duplicate it as a new version.
+    <?php else: ?>
+      <strong>Published quiz is frozen.</strong> Quiz content and settings cannot be edited directly. To adjust this quiz, duplicate it as a new version.
+    <?php endif; ?>
   </div>
 <?php endif; ?>
 
@@ -211,10 +265,17 @@ teacher_start(
         <div class="field">
           <label class="field__label" for="class_id">Class</label>
           <select class="input" id="class_id" name="class_id"<?= !$isDraft ? ' disabled' : '' ?>>
-            <?php foreach ($classes as $c): ?>
-              <option value="<?= (int) $c['id'] ?>"<?= (int) $c['id'] === (int) $form['class_id'] ? ' selected' : '' ?>>
-                <?= e($c['course_code'] ? $c['course_code'] . ' · ' . $c['name'] : $c['name']) ?> (<?= e($c['section']) ?>)
+            <?php if (!$hasCurrentClassOption): ?>
+              <option value="<?= (int) $quiz['class_id'] ?>" selected>
+                <?= e(($quiz['course_code'] ? $quiz['course_code'] . ' · ' . $quiz['class_name'] : $quiz['class_name']) . ($quiz['section'] ? ' (' . $quiz['section'] . ')' : '')) ?>
               </option>
+            <?php endif; ?>
+            <?php foreach ($classes as $c):
+                $cOptLabel = ($c['course_code'] ? $c['course_code'] . ' · ' . $c['name'] : $c['name'])
+                    . ($c['section'] ? ' (' . $c['section'] . ')' : '')
+                    . ($isAdmin && !empty($c['owner_name']) ? ' · ' . $c['owner_name'] : '');
+            ?>
+              <option value="<?= (int) $c['id'] ?>"<?= (int) $c['id'] === (int) $form['class_id'] ? ' selected' : '' ?>><?= e($cOptLabel) ?></option>
             <?php endforeach; ?>
           </select>
           <?php if (isset($errors['class_id'])): ?><p class="field__error"><?= e($errors['class_id']) ?></p><?php endif; ?>
@@ -269,7 +330,7 @@ teacher_start(
       </section>
     </div>
 
-    <!-- Right Pane: Questions & Ready to Publish -->
+    <!-- Right Pane: Questions & Lifecycle Panel -->
     <div class="builder-right">
       <!-- Questions List Card -->
       <section class="questions-card">
@@ -299,7 +360,8 @@ teacher_start(
                   <input
                     type="number"
                     step="0.25"
-                    min="0"
+                    min="0.25"
+                    max="100"
                     class="q-points-input"
                     data-qid="<?= (int) $q['id'] ?>"
                     value="<?= (float) $q['points'] ?>"
@@ -344,7 +406,7 @@ teacher_start(
         <p class="questions-footer-note">Drag a handle or use ↑ / ↓ to reorder. Question copies can be edited here without changing the question bank.</p>
       </section>
 
-      <!-- Ready to Publish / Frozen Card -->
+      <!-- Ready to Publish / Frozen / Archive Card -->
       <section class="publish-panel">
         <?php if ($isDraft): ?>
           <?php if (empty($blockers)): ?>
@@ -378,18 +440,61 @@ teacher_start(
               <button class="btn--publish-solid is-disabled" type="button" disabled title="Resolve blockers first">Publish quiz</button>
             </div>
           <?php endif; ?>
+        <?php elseif ($isArchived): ?>
+          <div class="publish-panel__status">
+            <span class="publish-panel__ring publish-panel__ring--complete">✓</span>
+            <div>
+              <h4 class="publish-panel__title">Archived quiz</h4>
+              <p class="publish-panel__desc">
+                <?php if ($quiz['published_at'] !== null): ?>
+                  Published on <?= e(to_manila($quiz['published_at'], 'j M Y, H:i')) ?> and archived on <?= e(to_manila($quiz['archived_at'], 'j M Y, H:i')) ?>. Student score receipts and report records remain intact.
+                <?php else: ?>
+                  This unpublished draft was archived on <?= e(to_manila($quiz['archived_at'], 'j M Y, H:i')) ?>.
+                <?php endif; ?>
+              </p>
+              <p class="publish-panel__note">Restore this quiz to return it to active listings, or duplicate it as a fresh draft version.</p>
+            </div>
+          </div>
+          <div class="publish-panel__footer">
+            <span>Status: Archived</span>
+            <div class="publish-panel__actions">
+              <?php if ($quiz['published_at'] !== null): ?>
+                <a class="btn btn--pill" href="/teacher/reports.php?quiz_id=<?= $id ?>">Reports &rarr;</a>
+              <?php endif; ?>
+              <button class="btn btn--pill" type="submit" form="restore-quiz-form">Restore quiz</button>
+              <button class="btn btn--pill" type="submit" form="duplicate-quiz-form">Duplicate</button>
+            </div>
+          </div>
         <?php else: ?>
           <div class="publish-panel__status">
             <span class="publish-panel__ring publish-panel__ring--complete">✓</span>
             <div>
               <h4 class="publish-panel__title">Published and frozen</h4>
-              <p class="publish-panel__desc">This quiz was published on <?= to_manila($quiz['published_at'], 'j M Y, H:i') ?>. All settings and question copies are frozen.</p>
-              <p class="publish-panel__note">Attempts and answers are evaluated against this frozen copy. To modify questions or settings, duplicate as a new version.</p>
+              <p class="publish-panel__desc">This quiz was published on <?= e(to_manila($quiz['published_at'], 'j M Y, H:i')) ?>. All settings and question copies are frozen.</p>
+              <?php if (!empty($quiz['can_archive'])): ?>
+                <p class="publish-panel__note">This quiz has closed and scores have been released. You can archive it now while keeping student receipts and reports accessible.</p>
+              <?php elseif ($quiz['phase'] === 'closed' && !empty($quiz['archive_block_reason'])): ?>
+                <p class="publish-panel__note">
+                  <strong>Archiving locked:</strong> <?= e((string) $quiz['archive_block_reason']) ?>
+                  <?php if (($quiz['pending_written_count'] ?? 0) > 0): ?>
+                    <a class="crumb-link" href="/teacher/grading.php?quiz_id=<?= $id ?>">Open grading &rarr;</a>
+                  <?php else: ?>
+                    <a class="crumb-link" href="/teacher/reports.php?quiz_id=<?= $id ?>">Release scores in Reports &rarr;</a>
+                  <?php endif; ?>
+                </p>
+              <?php else: ?>
+                <p class="publish-panel__note">Attempts and answers are evaluated against this frozen copy. Finished quizzes can be archived once closed and scores are released.</p>
+              <?php endif; ?>
             </div>
           </div>
           <div class="publish-panel__footer">
-            <span>Status: <?= ucfirst($quiz['status']) ?> · <?= e($quiz['phase']) ?></span>
-            <button class="btn btn--pill" type="submit" form="duplicate-quiz-form">Duplicate as new version</button>
+            <span>Status: Published · <?= e((string) $quiz['phase']) ?></span>
+            <div class="publish-panel__actions">
+              <?php if (!empty($quiz['can_archive'])): ?>
+                <button class="btn btn--pill" type="submit" form="archive-quiz-form">Archive quiz</button>
+              <?php endif; ?>
+              <button class="btn btn--pill" type="submit" form="duplicate-quiz-form">Duplicate as new version</button>
+            </div>
           </div>
         <?php endif; ?>
       </section>
@@ -398,6 +503,30 @@ teacher_start(
 </form>
 
 <!-- Auxiliary Forms for POST Actions -->
+<?php if (!empty($quiz['can_archive'])): ?>
+  <form method="post" action="/teacher/quiz.php" id="archive-quiz-form" data-confirm="<?= $isDraft ? 'Archive this draft quiz?' : 'Archive this finished quiz? Student scores and report records stay accessible.' ?>">
+    <?= csrf_field() ?>
+    <input type="hidden" name="id" value="<?= (int) $quiz['id'] ?>">
+    <input type="hidden" name="action" value="archive">
+  </form>
+<?php endif; ?>
+
+<?php if ($isArchived): ?>
+  <form method="post" action="/teacher/quiz.php" id="restore-quiz-form">
+    <?= csrf_field() ?>
+    <input type="hidden" name="id" value="<?= (int) $quiz['id'] ?>">
+    <input type="hidden" name="action" value="restore">
+  </form>
+<?php endif; ?>
+
+<?php if ($canDelete): ?>
+  <form method="post" action="/teacher/quiz.php" id="delete-quiz-form" data-confirm="<?= e($quiz['published_at'] !== null ? 'Permanently delete "' . $quiz['title'] . '" and all of its student attempts and grades? This cannot be undone.' : 'Permanently delete draft "' . $quiz['title'] . '"?') ?>">
+    <?= csrf_field() ?>
+    <input type="hidden" name="id" value="<?= (int) $quiz['id'] ?>">
+    <input type="hidden" name="action" value="delete">
+  </form>
+<?php endif; ?>
+
 <?php if ($isDraft): ?>
   <!-- Publish form -->
   <form method="post" action="/teacher/quiz.php" id="publish-quiz-form">
@@ -460,17 +589,22 @@ teacher_start(
 
         <div class="modal-body" id="bank-items-container">
           <?php if (empty($bankQuestions)): ?>
-            <p class="muted-sm modal-empty-msg">No active questions found in your Question Bank. <a href="/teacher/bank.php" target="_blank">Author questions here ↗</a></p>
+            <p class="muted-sm modal-empty-msg">No active questions found in the Question Bank. <a href="/teacher/bank.php" target="_blank">Author questions here ↗</a></p>
           <?php else: ?>
-            <?php foreach ($bankQuestions as $bq): ?>
+            <?php foreach ($bankQuestions as $bq):
+                $alreadyAdded = !empty($bq['in_this_quiz']);
+            ?>
               <div class="bank-item-row" data-prompt="<?= e(mb_strtolower($bq['prompt'])) ?>" data-type="<?= e($bq['type']) ?>">
                 <label>
-                  <input type="checkbox" name="bank_question_ids[]" value="<?= (int) $bq['id'] ?>">
+                  <input type="checkbox" name="bank_question_ids[]" value="<?= (int) $bq['id'] ?>"<?= $alreadyAdded ? ' disabled' : '' ?>>
                   <div class="bank-item-content">
                     <p class="bank-item-prompt"><?= e($bq['prompt']) ?></p>
                     <div class="bank-item-meta">
                       <span class="badge-tag"><?= e(str_replace('_', ' ', $bq['type'])) ?></span>
                       <span><?= (float) $bq['points'] ?> pts</span>
+                      <?php if ($isAdmin && !empty($bq['author_name'])): ?>
+                        <span>· <?= e($bq['author_name']) ?></span>
+                      <?php endif; ?>
                       <?php if (!empty($bq['in_this_quiz'])): ?>
                         <span class="badge-tag badge-added">Added</span>
                       <?php endif; ?>
@@ -515,7 +649,7 @@ teacher_start(
 
           <div class="field">
             <label class="field__label" for="edit-points">Points</label>
-            <input type="number" step="0.25" min="0" class="input" id="edit-points" name="points" required>
+            <input type="number" step="0.25" min="0.25" max="100" class="input" id="edit-points" name="points" required>
           </div>
 
           <div id="edit-options-container" class="edit-options-list"></div>

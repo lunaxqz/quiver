@@ -10,7 +10,7 @@ $admin = require_role('admin');
 function admin_url(array $src, string $anchor = ''): string
 {
     $keep = [];
-    foreach (['q', 'role', 'status', 'page', 'cq'] as $k) {
+    foreach (['q', 'role', 'status', 'page', 'edit'] as $k) {
         if (isset($src[$k]) && is_string($src[$k]) && $src[$k] !== '' && !($k === 'page' && $src[$k] === '1')) {
             $keep[$k] = $src[$k];
         }
@@ -18,8 +18,16 @@ function admin_url(array $src, string $anchor = ''): string
     return '/admin/index.php' . ($keep ? '?' . http_build_query($keep) : '') . $anchor;
 }
 
+$roleLabels = [
+    'teacher' => 'Teacher',
+    'student' => 'Student',
+    'admin'   => 'Administrator',
+];
+
 $createErrors = [];
-$create = ['full_name' => '', 'username' => ''];
+$create = ['full_name' => '', 'username' => '', 'role' => 'teacher'];
+$editErrors = [];
+$editForm = null;
 $resetError = '';
 $resetValue = isset($_GET['reset']) && is_string($_GET['reset']) ? trim($_GET['reset']) : '';
 
@@ -27,24 +35,101 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_verify();
     $action = post_str('action');
 
-    if ($action === 'create_teacher') {
+    if ($action === 'create_account' || $action === 'create_teacher') {
         $create['full_name'] = post_str('full_name');
         $create['username']  = post_str('username');
+        $create['role']      = $action === 'create_teacher' ? 'teacher' : post_str('account_role');
+        if ($create['role'] === '') {
+            $create['role'] = 'teacher';
+        }
         $temp = post_raw('temp_password');
 
-        if ($create['full_name'] === '' || mb_strlen($create['full_name']) > 120) { $createErrors['full_name'] = 'Enter the teacher\'s full name (up to 120 characters).'; }
-        if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $create['username'])) { $createErrors['username'] = 'Use 3 to 30 letters, numbers, dots, dashes or underscores.'; }
-        if ($temp !== '' && (mb_strlen($temp) < 10 || mb_strlen($temp) > 128)) { $createErrors['temp_password'] = 'Use 10 to 128 characters, or leave it blank to generate one.'; }
+        if (!in_array($create['role'], AccountService::ROLES, true)) {
+            $createErrors['account_role'] = 'Choose a valid account role.';
+        }
+        if ($create['full_name'] === '' || mb_strlen($create['full_name']) > 120) {
+            $createErrors['full_name'] = 'Enter the full name (up to 120 characters).';
+        }
+        if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $create['username'])) {
+            $createErrors['username'] = 'Use 3 to 30 letters, numbers, dots, dashes or underscores.';
+        }
+        if ($temp !== '' && (trim($temp) === '' || mb_strlen($temp) < 10 || mb_strlen($temp) > 128)) {
+            $createErrors['temp_password'] = 'Use 10 to 128 non-blank characters, or leave it blank to generate one.';
+        }
 
         if (!$createErrors) {
             try {
-                $password = AccountService::createTeacher($create['full_name'], $create['username'], $temp);
-                $_SESSION['issued'] = ['heading' => 'Teacher account created for ' . $create['full_name'], 'username' => $create['username'], 'password' => $password];
+                $password = AccountService::createAccount($create['full_name'], $create['username'], $create['role'], $temp);
+                $roleTitle = $roleLabels[$create['role']] ?? 'User';
+                $_SESSION['issued'] = [
+                    'heading'  => $roleTitle . ' account created for ' . $create['full_name'],
+                    'username' => $create['username'],
+                    'password' => $password,
+                ];
                 redirect('/admin/index.php');
             } catch (DuplicateUsernameException $e) {
                 $createErrors['username'] = 'That username is taken. Try another one.';
             }
         }
+    }
+
+    if ($action === 'update_account') {
+        $targetId   = (int) post_str('user_id');
+        $fullName   = post_str('edit_full_name');
+        $username   = post_str('edit_username');
+        $targetRole = post_str('edit_role');
+        $targetStat = post_str('edit_status');
+        $back       = [];
+        parse_str(post_str('back'), $back);
+
+        if ($fullName === '' || mb_strlen($fullName) > 120) {
+            $editErrors['edit_full_name'] = 'Enter a full name (up to 120 characters).';
+        }
+        if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $username)) {
+            $editErrors['edit_username'] = 'Use 3 to 30 letters, numbers, dots, dashes or underscores.';
+        }
+        if (!in_array($targetRole, AccountService::ROLES, true)) {
+            $editErrors['edit_role'] = 'Choose a valid role.';
+        }
+        if (!in_array($targetStat, ['active', 'disabled'], true)) {
+            $editErrors['edit_status'] = 'Choose a valid status.';
+        }
+
+        if (!$editErrors) {
+            $err = AccountService::updateAccount(
+                $targetId,
+                $fullName,
+                $username,
+                $targetRole,
+                $targetStat,
+                (int) $admin['id']
+            );
+            if ($err === null) {
+                unset($back['edit']);
+                flash_set('Account updated.');
+                redirect(admin_url($back, '#users'));
+            }
+            $editErrors['general'] = $err;
+        }
+
+        $editForm = [
+            'id'        => $targetId,
+            'full_name' => $fullName,
+            'username'  => $username,
+            'role'      => $targetRole,
+            'status'    => $targetStat,
+        ];
+    }
+
+    if ($action === 'delete_account') {
+        $targetId = (int) post_str('user_id');
+        $back = [];
+        parse_str(post_str('back'), $back);
+        unset($back['edit']);
+
+        $err = AccountService::deleteAccount($targetId, (int) $admin['id']);
+        flash_set($err ?? 'Account permanently deleted.', $err === null ? 'notice' : 'error');
+        redirect(admin_url($back, '#users'));
     }
 
     if ($action === 'reset_password') {
@@ -54,7 +139,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } else {
             $result = AccountService::issueTemporaryPassword($resetValue, (int) $admin['id']);
             if ($result['ok']) {
-                $_SESSION['issued'] = ['heading' => 'Temporary password issued for ' . $result['name'], 'username' => $resetValue, 'password' => $result['password']];
+                $_SESSION['issued'] = [
+                    'heading'  => 'Temporary password issued for ' . $result['name'],
+                    'username' => $resetValue,
+                    'password' => $result['password'],
+                ];
                 redirect('/admin/index.php');
             }
             $resetError = $result['error'];
@@ -71,152 +160,201 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 }
 
-// What the lists show
 $q      = isset($_GET['q'])      && is_string($_GET['q'])      ? trim($_GET['q'])      : '';
 $role   = isset($_GET['role'])   && is_string($_GET['role'])   ? $_GET['role']          : '';
 $status = isset($_GET['status']) && is_string($_GET['status']) ? $_GET['status']        : '';
 $page   = isset($_GET['page'])   && is_string($_GET['page'])   ? (int) $_GET['page']    : 1;
-$cq     = isset($_GET['cq'])     && is_string($_GET['cq'])     ? trim($_GET['cq'])      : '';
+$editId = isset($_GET['edit'])   && is_string($_GET['edit'])   ? (int) $_GET['edit']    : 0;
+
+if ($editForm === null && $editId > 0) {
+    $foundEdit = AccountService::findById($editId);
+    if ($foundEdit !== null) {
+        $editForm = [
+            'id'        => (int) $foundEdit['id'],
+            'full_name' => (string) $foundEdit['full_name'],
+            'username'  => (string) $foundEdit['username'],
+            'role'      => (string) $foundEdit['role'],
+            'status'    => (string) $foundEdit['status'],
+        ];
+    }
+}
 
 $people  = AccountService::search($q, $role, $status, $page);
-$classes = ClassService::adminList($cq, 10);
 
 $issued = $_SESSION['issued'] ?? null;
 unset($_SESSION['issued']);   // shown this once, then gone
 
-$backFields = ['q' => $q, 'role' => $role, 'status' => $status, 'page' => (string) $people['page'], 'cq' => $cq];
+$backFields = ['q' => $q, 'role' => $role, 'status' => $status, 'page' => (string) $people['page']];
 $back = http_build_query(array_filter($backFields, fn($v) => $v !== '' && $v !== '1'));
 
-/* Open "Give starter password" tab automatically when ?reset=... is clicked or a reset error occurred */
-$openResetTab = ($resetValue !== '' || $resetError !== '') && empty($createErrors);
-$createInitialStep = isset($createErrors['temp_password']) && !isset($createErrors['full_name']) && !isset($createErrors['username']) ? 2 : 1;
+$focusReset = ($resetValue !== '' || $resetError !== '') && empty($createErrors) && $editForm === null;
+$hasPeopleFilters = $q !== '' || $role !== '' || $status !== '';
 
 teacher_start(
-    'People & starter passwords',
+    'User accounts',
     'accounts',
     'admin',
     [],
-    'Help locked-out students or teachers sign in, add new teachers, and check school classes.'
+    'Create, edit, deactivate, or issue temporary passwords for school accounts.',
+    '<a class="btn" href="/admin/classes.php">Class directory &rarr;</a>'
 );
 ?>
 
 <?php if ($issued !== null): ?>
-  <div class="alert alert--notice" role="status">
+  <section class="issued-card" role="status" aria-label="Temporary password issued">
     <div class="issued-head">
       <div>
         <strong class="issued-title"><?= e($issued['heading']) ?></strong>
-        <span class="table__sub">Username: <strong><?= e($issued['username']) ?></strong></span>
+        <span class="table__sub">Account: <code>@<?= e($issued['username']) ?></code></span>
       </div>
       <?= status_mark('complete', 'Shown once') ?>
     </div>
-    <code class="secret"><?= e($issued['password']) ?></code>
-    <div class="issued-foot">
-      <span>Give this starter password to the person in person. They will choose their own private password as soon as they sign in.</span>
+    <div class="issued-secret-row">
+      <code class="secret"><?= e($issued['password']) ?></code>
       <button class="btn btn--sm" type="button" data-copy-text="<?= e($issued['password']) ?>">Copy password</button>
     </div>
-  </div>
+    <p class="issued-foot">Share this password directly through an approved school channel. The user must choose a new password at next sign-in.</p>
+  </section>
 <?php endif; ?>
 
 <div class="admin-grid">
   <div>
-    <!-- 1. Most Common Admin Task: Find a Person & Give a Starter Password -->
+    <!-- 1. User Accounts Directory -->
     <section class="panel" id="users" aria-labelledby="users-title">
       <div class="panel__head-row">
-        <h2 id="users-title">Find a person</h2>
-        <span class="muted-sm">Times are local Philippine Time</span>
+        <h2 id="users-title">User accounts</h2>
+        <span class="muted-sm"><?= (int) $people['total'] ?> account<?= (int) $people['total'] === 1 ? '' : 's' ?> · Asia/Manila</span>
       </div>
 
-      <form class="filters" method="get" action="/admin/index.php#users" role="search">
-        <label class="visually-hidden" for="q">Search by name or username</label>
-        <input class="input" id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="Search by name or username..." maxlength="60">
-        <label class="visually-hidden" for="role">Role</label>
-        <select class="select" id="role" name="role">
-          <option value="">All roles</option>
-          <?php foreach (['teacher' => 'Teachers', 'student' => 'Students', 'admin' => 'Administrators'] as $v => $l): ?>
-            <option value="<?= $v ?>"<?= $role === $v ? ' selected' : '' ?>><?= $l ?></option>
-          <?php endforeach; ?>
-        </select>
-        <label class="visually-hidden" for="status">Account status</label>
-        <select class="select" id="status" name="status">
-          <option value="">Any status</option>
-          <option value="active"<?= $status === 'active' ? ' selected' : '' ?>>Active</option>
-          <option value="disabled"<?= $status === 'disabled' ? ' selected' : '' ?>>Turned off</option>
-        </select>
-        <button class="btn btn--sm" type="submit">Search</button>
+      <form class="filters filters--labeled" method="get" action="/admin/index.php#users" role="search">
+        <div class="filters__field filters__field--grow">
+          <label class="filters__label" for="q">Search accounts</label>
+          <input class="input" id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="Name or username" maxlength="60">
+        </div>
+        <div class="filters__field">
+          <label class="filters__label" for="role">Role</label>
+          <select class="select" id="role" name="role" data-autosubmit>
+            <option value="">All roles</option>
+            <?php foreach (['teacher' => 'Teachers', 'student' => 'Students', 'admin' => 'Administrators'] as $v => $l): ?>
+              <option value="<?= $v ?>"<?= $role === $v ? ' selected' : '' ?>><?= $l ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="filters__field">
+          <label class="filters__label" for="status">Status</label>
+          <select class="select" id="status" name="status" data-autosubmit>
+            <option value="">Any status</option>
+            <option value="active"<?= $status === 'active' ? ' selected' : '' ?>>Active</option>
+            <option value="disabled"<?= $status === 'disabled' ? ' selected' : '' ?>>Inactive</option>
+          </select>
+        </div>
+        <button class="btn" type="submit">Filter</button>
+        <?php if ($hasPeopleFilters): ?>
+          <a class="btn btn--quiet" href="<?= e(admin_url([], '#users')) ?>">Reset</a>
+        <?php endif; ?>
       </form>
 
-      <?= status_legend([
-          ['complete',  'Active'],
-          ['attention', 'Using starter password'],
-          ['neutral',   'Turned off'],
-      ], 'Account status:') ?>
-
       <?php if (!$people['rows']): ?>
-        <?= state_empty('No matching people', 'Try a different name, username, or role filter.', 'Show everyone', '/admin/index.php#users') ?>
+        <?= state_empty('No matching accounts', 'Adjust the search query, role, or status filter.', 'Clear filters', admin_url([], '#users')) ?>
       <?php else: ?>
-        <ul class="well-list">
-          <?php foreach ($people['rows'] as $row):
-              $isMe = (int) $row['id'] === (int) $admin['id'];
-              $isActive = $row['status'] === 'active';
-              $needsPwChange = $isActive && (int) $row['must_change_password'] === 1;
-              $roleWord = match ((string) $row['role']) {
-                  'admin'   => 'Administrator',
-                  'teacher' => 'Teacher',
-                  default   => 'Student',
-              };
-              $lastSeen = $row['last_login_at']
-                  ? 'Last sign-in ' . friendly_manila((string) $row['last_login_at'])
-                  : 'Never signed in';
-          ?>
-            <li class="well-row">
-              <div class="well-row__main">
-                <div class="well-row__top">
-                  <span class="well-row__title"><?= e($row['full_name']) ?></span>
-                  <span class="role-chip"><?= e($roleWord) ?></span>
-                  <?php if (!$isActive): ?>
-                    <?= status_mark('neutral', 'Turned off') ?>
-                  <?php elseif ($needsPwChange): ?>
-                    <?= status_mark('attention', 'Starter password') ?>
-                  <?php else: ?>
-                    <?= status_mark('complete', 'Active') ?>
-                  <?php endif; ?>
-                </div>
-                <div class="well-row__meta">
-                  @<?= e($row['username']) ?><?= $isMe ? ' · You' : '' ?> · <?= e($lastSeen) ?>
-                </div>
-              </div>
-              <?php if (!$isMe): ?>
-                <div class="well-row__actions">
-                  <!-- ONE obvious safe action per row; risky Turn Off / Turn On sits safely inside ••• -->
-                  <a class="btn btn--sm<?= $needsPwChange ? ' btn--primary' : '' ?>" href="/admin/index.php?reset=<?= e(rawurlencode((string) $row['username'])) ?>#reset">Starter password</a>
-                  <details class="row-more">
-                    <summary aria-label="More account actions for <?= e($row['full_name']) ?>" title="More options">•••</summary>
-                    <div class="row-more__menu">
-                      <form method="post" action="/admin/index.php">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="set_status">
-                        <input type="hidden" name="user_id" value="<?= (int) $row['id'] ?>">
-                        <input type="hidden" name="status" value="<?= $isActive ? 'disabled' : 'active' ?>">
-                        <input type="hidden" name="back" value="<?= e($back) ?>">
-                        <button class="btn btn--sm<?= $isActive ? ' btn--danger' : ' btn--primary' ?>" type="submit">
-                          <?= $isActive ? 'Turn off account' : 'Turn account back on' ?>
-                        </button>
-                      </form>
+        <div class="table-wrap">
+          <table class="dir-table">
+            <thead>
+              <tr>
+                <th scope="col">Account</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Last sign-in</th>
+                <th scope="col" class="col-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($people['rows'] as $row):
+                  $rowId = (int) $row['id'];
+                  $isMe = $rowId === (int) $admin['id'];
+                  $isActive = $row['status'] === 'active';
+                  $needsPwChange = $isActive && (int) $row['must_change_password'] === 1;
+                  $isEditingRow = $editForm !== null && (int) $editForm['id'] === $rowId;
+                  $isSelected = $isEditingRow || ($resetValue !== '' && strcasecmp($resetValue, (string) $row['username']) === 0);
+                  $roleWord = match ((string) $row['role']) {
+                      'admin'   => 'Administrator',
+                      'teacher' => 'Teacher',
+                      default   => 'Student',
+                  };
+                  $baseKeep = ['q' => $q, 'role' => $role, 'status' => $status, 'page' => (string) $people['page']];
+                  $editHref = admin_url(array_merge($baseKeep, ['edit' => (string) $rowId]), '#edit-account');
+                  $resetHref = admin_url($baseKeep, '');
+                  $resetHref .= (str_contains($resetHref, '?') ? '&' : '?') . 'reset=' . rawurlencode((string) $row['username']) . '#reset';
+                  $confirmMsg = $isActive
+                      ? 'Deactivate ' . (string) $row['full_name'] . '\'s account? Sign-in will be blocked immediately while keeping all class records.'
+                      : '';
+                  $deleteConfirm = 'Permanently delete ' . (string) $row['full_name'] . ' (@' . (string) $row['username'] . ')? Only accounts without class, quiz, or grading history can be permanently deleted.';
+              ?>
+                <tr data-account-user="<?= e((string) $row['username']) ?>"<?= $isSelected ? ' class="is-selected"' : '' ?>>
+                  <td>
+                    <span class="cell-primary">
+                      <?= e($row['full_name']) ?>
+                      <?php if ($isMe): ?><span class="role-chip">You</span><?php endif; ?>
+                    </span>
+                    <span class="cell-mono">@<?= e($row['username']) ?></span>
+                  </td>
+                  <td><?= e($roleWord) ?></td>
+                  <td>
+                    <?php if (!$isActive): ?>
+                      <?= status_mark('neutral', 'Inactive') ?>
+                    <?php elseif ($needsPwChange): ?>
+                      <?= status_mark('attention', 'Temp password') ?>
+                    <?php else: ?>
+                      <?= status_mark('complete', 'Active') ?>
+                    <?php endif; ?>
+                  </td>
+                  <td>
+                    <?php if ($row['last_login_at']): ?>
+                      <span class="muted-sm"><?= e(friendly_manila((string) $row['last_login_at'])) ?></span>
+                    <?php else: ?>
+                      <span class="muted-sm">Never</span>
+                    <?php endif; ?>
+                  </td>
+                  <td class="col-right">
+                    <div class="row-actions-inline">
+                      <a class="row-action-link" href="<?= e($editHref) ?>">Edit</a>
+                      <?php if (!$isMe): ?>
+                        <a class="row-action-link row-action-link--muted" href="<?= e($resetHref) ?>" data-reset-user="<?= e((string) $row['username']) ?>">Reset pw</a>
+                        <form class="inline-form" method="post" action="/admin/index.php"<?= $confirmMsg !== '' ? ' data-confirm="' . e($confirmMsg) . '"' : '' ?>>
+                          <?= csrf_field() ?>
+                          <input type="hidden" name="action" value="set_status">
+                          <input type="hidden" name="user_id" value="<?= $rowId ?>">
+                          <input type="hidden" name="status" value="<?= $isActive ? 'disabled' : 'active' ?>">
+                          <input type="hidden" name="back" value="<?= e($back) ?>">
+                          <button class="row-action-link row-action-link--muted" type="submit">
+                            <?= $isActive ? 'Deactivate' : 'Reactivate' ?>
+                          </button>
+                        </form>
+                        <form class="inline-form" method="post" action="/admin/index.php" data-confirm="<?= e($deleteConfirm) ?>">
+                          <?= csrf_field() ?>
+                          <input type="hidden" name="action" value="delete_account">
+                          <input type="hidden" name="user_id" value="<?= $rowId ?>">
+                          <input type="hidden" name="back" value="<?= e($back) ?>">
+                          <button class="row-action-link row-action-link--muted row-action-link--danger" type="submit">Delete</button>
+                        </form>
+                      <?php else: ?>
+                        <a class="row-action-link row-action-link--muted" href="/change_password.php">Password</a>
+                      <?php endif; ?>
                     </div>
-                  </details>
-                </div>
-              <?php endif; ?>
-            </li>
-          <?php endforeach; ?>
-        </ul>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
 
         <?php
           $from = ($people['page'] - 1) * AccountService::PAGE_SIZE + 1;
           $to   = min($people['total'], $people['page'] * AccountService::PAGE_SIZE);
-          $link = fn(int $p) => admin_url(['q' => $q, 'role' => $role, 'status' => $status, 'cq' => $cq, 'page' => (string) $p], '#users');
+          $link = fn(int $p) => admin_url(['q' => $q, 'role' => $role, 'status' => $status, 'page' => (string) $p], '#users');
         ?>
-        <nav class="pager" aria-label="People pages">
-          <span>Showing <?= $from ?> to <?= $to ?> of <?= $people['total'] ?> people</span>
+        <nav class="pager" aria-label="Account pages">
+          <span>Showing <?= $from ?>–<?= $to ?> of <?= $people['total'] ?> accounts</span>
           <span class="pager__links">
             <?php if ($people['page'] > 1): ?><a class="btn btn--sm" href="<?= e($link($people['page'] - 1)) ?>">&larr; Previous</a><?php endif; ?>
             <?php if ($people['page'] < $people['pages']): ?><a class="btn btn--sm" href="<?= e($link($people['page'] + 1)) ?>">Next &rarr;</a><?php endif; ?>
@@ -225,142 +363,121 @@ teacher_start(
       <?php endif; ?>
     </section>
 
-    <!-- 2. Recent School Classes -->
-    <section class="panel" id="class-records" aria-labelledby="classes-title">
-      <div class="panel__head-row">
-        <h2 id="classes-title">Recent classes</h2>
-        <a class="btn btn--sm" href="/admin/classes.php">View all classes &rarr;</a>
-      </div>
-      <form class="filters" method="get" action="/admin/index.php#class-records" role="search">
-        <?php foreach (['q' => $q, 'role' => $role, 'status' => $status] as $k => $v): if ($v !== ''): ?>
-          <input type="hidden" name="<?= $k ?>" value="<?= e($v) ?>">
-        <?php endif; endforeach; ?>
-        <label class="visually-hidden" for="cq">Search classes or teachers</label>
-        <input class="input" id="cq" name="cq" type="search" value="<?= e($cq) ?>" placeholder="Search by class name or teacher..." maxlength="60">
-        <button class="btn btn--sm" type="submit">Search</button>
-      </form>
-
-      <?php if (!$classes): ?>
-        <?= state_empty('No classes yet', $cq !== '' ? 'No class or teacher matches that search.' : 'Classes appear here as soon as teachers set them up.') ?>
-      <?php else: ?>
-        <ul class="well-list">
-          <?php foreach ($classes as $c):
-              $teacherName = (string) ($c['owner_name'] ?? $c['teacher_name'] ?? 'Unassigned');
-              $stuCount    = (int) ($c['student_count'] ?? $c['students'] ?? 0);
-              $codeSec     = trim(implode(' · ', array_filter([
-                  (string) ($c['course_code'] ?? $c['subject'] ?? ''),
-                  ($c['section'] ?? '') !== '' ? 'Section ' . $c['section'] : '',
-              ])));
-          ?>
-            <li class="well-row">
-              <div class="well-row__main">
-                <div class="well-row__top">
-                  <span class="well-row__title"><?= e($c['name']) ?></span>
-                  <?php if ($codeSec !== ''): ?>
-                    <span class="role-chip"><?= e($codeSec) ?></span>
-                  <?php endif; ?>
-                </div>
-                <div class="well-row__meta">
-                  Teacher: <?= e($teacherName) ?> · <?= e((string) ($c['school_year'] ?? '')) ?> · <?= $stuCount ?> student<?= $stuCount === 1 ? '' : 's' ?>
-                </div>
-              </div>
-              <div class="well-row__actions">
-                <?= (int) ($c['code_enabled'] ?? 0) === 1 ? status_mark('active', 'Code on') : status_mark('neutral', 'Code off') ?>
-                <?= ($c['archived_at'] ?? null) === null ? status_mark('complete', 'Active') : status_mark('neutral', 'Archived') ?>
-              </div>
-            </li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-      <p class="panel__note">Showing the newest school classes. Student work and records are always preserved.</p>
-    </section>
+    <p class="admin-footnote">Deactivating an account blocks sign-in immediately while keeping all class, quiz, and grading records intact. Permanent deletion is reserved for accounts with no academic or audit history. Manage school classes from the <a href="/admin/classes.php">Class directory</a>.</p>
   </div>
 
-  <!-- Right Column: Focused Quick-Action Card (Add Teacher OR Issue Starter Password) + Help Box -->
-  <aside id="reset">
-    <div id="create"></div>
-    <div class="pill-tabs pill-tabs--full" role="tablist" aria-label="Account actions" data-pill-group="admin-tools">
-      <span class="pill-tabs__slider" aria-hidden="true"></span>
-      <button class="pill-tab pill-tab--grow" role="tab" type="button" aria-selected="<?= $openResetTab ? 'false' : 'true' ?>" data-tab-target="panel-create">Add teacher</button>
-      <button class="pill-tab pill-tab--grow" role="tab" type="button" aria-selected="<?= $openResetTab ? 'true' : 'false' ?>" data-tab-target="panel-reset">Starter password</button>
-    </div>
-
-    <!-- Tab 1: Stepped "Add a Teacher" Form -->
-    <section class="panel" id="panel-create" aria-labelledby="create-title"<?= $openResetTab ? ' hidden' : '' ?>>
-      <?= error_summary($createErrors) ?>
-      <form method="post" action="/admin/index.php#create" data-step-form data-initial-step="<?= $createInitialStep ?>">
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="create_teacher">
-
-        <div class="step-head">
-          <div class="step-head__row">
-            <span data-step-label>Step 1 of 2 · Teacher details</span>
-            <span class="step-head__meta" data-step-pct>50%</span>
-          </div>
-          <div class="progress-track" aria-hidden="true">
-            <div class="progress-fill" data-step-fill></div>
-          </div>
-        </div>
-
-        <div class="form-step is-active" data-step="1" data-step-title="Teacher details">
-          <h2 id="create-title" class="panel__title-tight">Add a teacher account</h2>
-          <p class="muted-sm panel__sublead">Enter the teacher's name and choose a simple school username.</p>
-          <?= field('full_name', 'Teacher\'s full name', 'text', [
-              'value' => $create['full_name'],
-              'error' => $createErrors['full_name'] ?? '',
-              'placeholder' => 'e.g. Elena Dela Cruz',
+  <!-- Right Column: Operational CRUD Cards -->
+  <aside class="admin-side">
+    <?php if ($editForm !== null):
+        $editingSelf = (int) $editForm['id'] === (int) $admin['id'];
+        $cancelHref  = admin_url(['q' => $q, 'role' => $role, 'status' => $status, 'page' => (string) $people['page']], '#users');
+    ?>
+      <section class="panel panel--focus" id="edit-account" aria-labelledby="edit-account-title">
+        <span class="panel__eyebrow panel__eyebrow--active">Editing account · #<?= (int) $editForm['id'] ?></span>
+        <h2 id="edit-account-title" class="panel__title-tight">Edit account</h2>
+        <p class="panel__sublead">Update profile details, role permissions, or sign-in status.</p>
+        <?= error_summary($editErrors) ?>
+        <form method="post" action="/admin/index.php#edit-account">
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="update_account">
+          <input type="hidden" name="user_id" value="<?= (int) $editForm['id'] ?>">
+          <input type="hidden" name="back" value="<?= e($back) ?>">
+          <?= field('edit_full_name', 'Full name', 'text', [
+              'value' => $editForm['full_name'],
+              'error' => $editErrors['edit_full_name'] ?? '',
               'required' => true,
               'maxlength' => 120,
               'autocomplete' => 'off',
           ]) ?>
-          <?= field('username', 'School username', 'text', [
-              'value' => $create['username'],
-              'error' => $createErrors['username'] ?? '',
-              'placeholder' => 'e.g. elena.delacruz',
-              'hint' => 'Letters, numbers, or dots (3–30 characters).',
+          <?= field('edit_username', 'Username', 'text', [
+              'value' => $editForm['username'],
+              'error' => $editErrors['edit_username'] ?? '',
               'required' => true,
               'maxlength' => 30,
               'nocaps' => true,
               'autocomplete' => 'off',
           ]) ?>
-          <div class="step-nav step-nav--end">
-            <button class="btn btn--primary btn--pill" type="button" data-goto-step="2">
-              <span>Next: Starter password</span>
-              <span class="btn__arrow" aria-hidden="true">&rarr;</span>
-            </button>
+          <div class="field">
+            <label class="field__label" for="edit_role">Role</label>
+            <select class="input" id="edit_role" name="edit_role">
+              <?php foreach ($roleLabels as $rVal => $rLabel): ?>
+                <option value="<?= e($rVal) ?>"<?= $editForm['role'] === $rVal ? ' selected' : '' ?><?= ($editingSelf && $rVal !== 'admin') ? ' disabled' : '' ?>><?= e($rLabel) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <?php if (isset($editErrors['edit_role'])): ?><p class="field__error"><?= e($editErrors['edit_role']) ?></p><?php endif; ?>
           </div>
-        </div>
+          <div class="field">
+            <label class="field__label" for="edit_status">Status</label>
+            <select class="input" id="edit_status" name="edit_status">
+              <option value="active"<?= $editForm['status'] === 'active' ? ' selected' : '' ?>>Active</option>
+              <option value="disabled"<?= $editForm['status'] === 'disabled' ? ' selected' : '' ?><?= $editingSelf ? ' disabled' : '' ?>>Inactive</option>
+            </select>
+            <?php if (isset($editErrors['edit_status'])): ?><p class="field__error"><?= e($editErrors['edit_status']) ?></p><?php endif; ?>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn--primary" type="submit">Save changes</button>
+            <a class="btn btn--quiet" href="<?= e($cancelHref) ?>">Cancel</a>
+          </div>
+        </form>
+      </section>
+    <?php endif; ?>
 
-        <div class="form-step" data-step="2" data-step-title="Starter password">
-          <h2 class="panel__title-tight">Starter password</h2>
-          <p class="muted-sm panel__sublead">Leave this blank to let QUIVER generate a strong starter password automatically.</p>
-          <?= field('temp_password', 'Custom starter password (optional)', 'text', [
-              'error' => $createErrors['temp_password'] ?? '',
-              'placeholder' => 'Leave blank to auto-generate',
-              'hint' => 'The teacher will choose their own password on first sign-in.',
-              'maxlength' => 128,
-              'autocomplete' => 'off',
-          ]) ?>
-          <div class="step-nav">
-            <button class="btn btn--quiet" type="button" data-goto-step="1">&larr; Back</button>
-            <button class="btn btn--primary btn--pill" type="submit">
-              <span>Create teacher</span>
-              <span class="btn__arrow" aria-hidden="true">&rarr;</span>
-            </button>
-          </div>
+    <section class="panel" id="create" aria-labelledby="create-title">
+      <h2 id="create-title" class="panel__title-tight">Create account</h2>
+      <p class="panel__sublead">Provision a teacher, student, or administrator account. Share the temporary password through an approved channel.</p>
+      <?= error_summary($createErrors) ?>
+      <form method="post" action="/admin/index.php#create">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="create_account">
+        <div class="field">
+          <label class="field__label" for="account_role">Role</label>
+          <select class="input" id="account_role" name="account_role">
+            <?php foreach ($roleLabels as $rVal => $rLabel): ?>
+              <option value="<?= e($rVal) ?>"<?= $create['role'] === $rVal ? ' selected' : '' ?>><?= e($rLabel) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <?php if (isset($createErrors['account_role'])): ?><p class="field__error"><?= e($createErrors['account_role']) ?></p><?php endif; ?>
         </div>
+        <?= field('full_name', 'Full name', 'text', [
+            'value' => $create['full_name'],
+            'error' => $createErrors['full_name'] ?? '',
+            'placeholder' => 'e.g. Ms. Elena Dela Cruz',
+            'required' => true,
+            'maxlength' => 120,
+            'autocomplete' => 'off',
+        ]) ?>
+        <?= field('username', 'Username', 'text', [
+            'value' => $create['username'],
+            'error' => $createErrors['username'] ?? '',
+            'placeholder' => 'e.g. elena.delacruz',
+            'hint' => '3–30 letters, numbers, dots, dashes, or underscores.',
+            'required' => true,
+            'maxlength' => 30,
+            'nocaps' => true,
+            'autocomplete' => 'off',
+        ]) ?>
+        <?= field('temp_password', 'Temporary password (optional)', 'text', [
+            'error' => $createErrors['temp_password'] ?? '',
+            'placeholder' => 'Leave blank to auto-generate',
+            'hint' => 'Password change is required at first sign-in.',
+            'maxlength' => 128,
+            'autocomplete' => 'off',
+        ]) ?>
+        <button class="btn btn--primary btn--block" type="submit">Create account</button>
       </form>
     </section>
 
-    <!-- Tab 2: Give Starter Password (Reset) -->
-    <section class="panel" id="panel-reset" aria-labelledby="reset-title"<?= $openResetTab ? '' : ' hidden' ?>>
-      <h2 id="reset-title" class="panel__title-tight">Give a starter password</h2>
-      <p class="muted-sm panel__sublead">For a student or teacher who forgot their password or is locked out. Check their identity first—this creates a one-time password and clears any sign-in lock.</p>
+    <section class="panel<?= $focusReset ? ' panel--focus' : '' ?>" id="reset" aria-labelledby="reset-title">
+      <span class="panel__eyebrow<?= $resetValue !== '' ? ' panel__eyebrow--active' : '' ?>" id="reset-eyebrow">
+        <?= $resetValue !== '' ? 'Selected account · @' . e($resetValue) : 'Account recovery' ?>
+      </span>
+      <h2 id="reset-title" class="panel__title-tight">Reset temporary password</h2>
+      <p class="panel__sublead">Verify the account holder's identity first. Issues a one-time password, clears login lockouts, and forces a change at next sign-in.</p>
       <?php if ($resetError !== ''): ?><div class="alert alert--error" role="alert"><?= e($resetError) ?></div><?php endif; ?>
       <form method="post" action="/admin/index.php#reset">
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="reset_password">
-        <?= field('reset_username', 'Person\'s username', 'text', [
+        <?= field('reset_username', 'Username', 'text', [
             'value' => $resetValue,
             'placeholder' => 'e.g. maya.santos',
             'required' => true,
@@ -368,21 +485,9 @@ teacher_start(
             'nocaps' => true,
             'autocomplete' => 'off',
         ]) ?>
-        <button class="btn btn--primary btn--pill btn--block" type="submit">
-          <span>Create starter password</span>
-          <span class="btn__arrow" aria-hidden="true">&rarr;</span>
-        </button>
+        <button class="btn<?= $focusReset ? ' btn--primary' : '' ?> btn--block" id="reset-submit-btn" type="submit">Issue temporary password</button>
       </form>
     </section>
-
-    <!-- Stuck / Safety Help Box -->
-    <div class="help-box help-box--flush">
-      <span class="help-box__icon" aria-hidden="true">✓</span>
-      <div>
-        <h3>Reset password vs. Turn off account?</h3>
-        <p>If someone cannot sign in, always choose <strong>Starter password</strong>. Only use <strong>••• &rarr; Turn off account</strong> when someone leaves the school.</p>
-      </div>
-    </div>
   </aside>
 </div>
 <?php teacher_end();

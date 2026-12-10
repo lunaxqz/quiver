@@ -12,8 +12,8 @@ final class QuizBlockersTest extends TestCase
         return [
             'title'        => 'Routing Practice',
             'class_id'     => 1,
-            'opens_at'     => '2026-11-02 08:00:00',
-            'closes_at'    => '2026-11-02 09:00:00',
+            'opens_at'     => '2030-11-02 08:00:00',
+            'closes_at'    => '2030-11-02 09:00:00',
             'duration_min' => 45,
         ];
     }
@@ -55,11 +55,21 @@ final class QuizBlockersTest extends TestCase
     public function testClosesBeforeItOpens(): void
     {
         $quiz = $this->validQuiz();
-        $quiz['opens_at'] = '2026-11-02 10:00:00';
-        $quiz['closes_at'] = '2026-11-02 09:00:00';
+        $quiz['opens_at'] = '2030-11-02 10:00:00';
+        $quiz['closes_at'] = '2030-11-02 09:00:00';
 
-        $blockers = quiz_blockers($quiz, [$this->validQuestion(1)]);
+        $blockers = quiz_blockers($quiz, [$this->validQuestion(1)], '2030-11-01 00:00:00');
         $this->assertContains('Closes before it opens.', $blockers);
+    }
+
+    public function testClosingTimeInPastIsBlocked(): void
+    {
+        $quiz = $this->validQuiz();
+        $quiz['opens_at'] = '2026-11-01 08:00:00';
+        $quiz['closes_at'] = '2026-11-01 09:00:00';
+
+        $blockers = quiz_blockers($quiz, [$this->validQuestion(1)], '2026-11-02 00:00:00');
+        $this->assertContains('Closing time must be in the future before publishing.', $blockers);
     }
 
     public function testMissingDates(): void

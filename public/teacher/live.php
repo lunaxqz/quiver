@@ -19,7 +19,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
 $isAdmin   = ($user['role'] ?? '') === 'admin';
 
@@ -197,6 +197,7 @@ teacher_start(
     </div>
 
     <!-- Table -->
+    <div class="table-wrap">
     <table class="live-tbl">
       <thead>
         <tr>
@@ -246,7 +247,8 @@ teacher_start(
               <td>
                 <?php if ($isWorkingOrDis && !empty($p['attempt_id'])): ?>
                   <span class="live-timer-val live-tbl__time-active<?= $isUrgent ? ' live-tbl__time-urgent' : '' ?>"
-                        data-attempt-id="<?= (int) $p['attempt_id'] ?>">
+                        data-attempt-id="<?= (int) $p['attempt_id'] ?>"
+                        data-seconds="<?= (int) ($p['time_left_seconds'] ?? 0) ?>">
                     <?= e((string) $p['time_left_display']) ?>
                   </span>
                 <?php else: ?>
@@ -289,6 +291,7 @@ teacher_start(
         <?php endif; ?>
       </tbody>
     </table>
+    </div>
 
     <!-- Table footer -->
     <div class="live-footer">
@@ -358,7 +361,7 @@ teacher_start(
       <div class="form-field" style="margin-bottom: 14px;">
         <label for="modal-extend-minutes">Additional minutes</label>
         <input class="input" id="modal-extend-minutes" type="number" min="1" max="180" value="5" required>
-        <p class="muted-sm" style="margin-top: 4px;">Time is automatically capped at the quiz close time (<?= e((string) $quiz['closes_at_manila']) ?> Asia/Manila).</p>
+        <p class="muted-sm" style="margin-top: 4px;">Extends only this student's individual deadline (may extend past the class close time of <?= e((string) $quiz['closes_at_manila']) ?> Asia/Manila) and logs the change in the audit trail.</p>
       </div>
 
       <div class="form-field" style="margin-bottom: 14px;">

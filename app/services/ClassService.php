@@ -5,7 +5,8 @@ declare(strict_types=1);
  * Everything about classes and who is in them. Pages call this; only this runs the SQL.
  *
  * The one habit that keeps teachers out of each other's data: every query that touches a
- * single class goes through findOwned(), which includes "and this class belongs to this teacher".
+ * single class goes through findOwned(), which includes "and this class belongs to this teacher"
+ * unless the signed-in user is an administrator.
  * A class you do not own simply does not exist as far as you are concerned (the page shows "not found").
  */
 final class ClassService
@@ -70,18 +71,82 @@ final class ClassService
         throw new RuntimeException('Could not generate a unique join code.');
     }
 
-    /** The teacher's own active classes with live student counts. $search matches name, course code or section. */
-    public static function listForTeacher(int $teacherId, string $search = '', ?int $limit = null): array
-    {
-        $sql = 'SELECT c.*, (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS student_count
-                  FROM classes c WHERE c.teacher_id = ? AND c.archived_at IS NULL';
-        $args = [$teacherId];
+    /**
+     * Updates class metadata (and optionally reassigns the owning teacher when edited by an administrator).
+     */
+    public static function update(
+        int $classId,
+        string $name,
+        string $courseCode,
+        string $section,
+        string $term,
+        ?int $newTeacherId = null
+    ): void {
+        if ($newTeacherId !== null && $newTeacherId > 0) {
+            db()->prepare(
+                'UPDATE classes
+                    SET teacher_id = ?, name = ?, course_code = ?, section = ?, school_year = ?
+                  WHERE id = ?'
+            )->execute([
+                $newTeacherId,
+                $name,
+                $courseCode !== '' ? $courseCode : null,
+                $section !== '' ? $section : null,
+                $term,
+                $classId,
+            ]);
+            return;
+        }
+
+        db()->prepare(
+            'UPDATE classes
+                SET name = ?, course_code = ?, section = ?, school_year = ?
+              WHERE id = ?'
+        )->execute([
+            $name,
+            $courseCode !== '' ? $courseCode : null,
+            $section !== '' ? $section : null,
+            $term,
+            $classId,
+        ]);
+    }
+
+    /** The teacher's own classes (or all school classes when $isAdmin) with live student counts. */
+    public static function listForTeacher(
+        int $teacherId,
+        string $search = '',
+        ?int $limit = null,
+        bool $isAdmin = false,
+        bool $includeArchived = false
+    ): array {
+        $where = [];
+        $args  = [];
+
+        if (!$isAdmin) {
+            $where[] = 'c.teacher_id = ?';
+            $args[]  = $teacherId;
+        }
+        if (!$includeArchived) {
+            $where[] = 'c.archived_at IS NULL';
+        }
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $sql .= ' AND (c.name LIKE ? OR c.course_code LIKE ? OR c.section LIKE ?)';
-            array_push($args, $like, $like, $like);
+            if ($isAdmin) {
+                $where[] = '(c.name LIKE ? OR c.course_code LIKE ? OR c.section LIKE ? OR u.full_name LIKE ?)';
+                array_push($args, $like, $like, $like, $like);
+            } else {
+                $where[] = '(c.name LIKE ? OR c.course_code LIKE ? OR c.section LIKE ?)';
+                array_push($args, $like, $like, $like);
+            }
         }
-        $sql .= ' ORDER BY c.created_at DESC, c.id DESC';
+
+        $wSql = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
+        $sql = 'SELECT c.*, u.full_name AS owner_name,
+                       (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS student_count
+                  FROM classes c
+                  JOIN users u ON u.id = c.teacher_id'
+             . $wSql
+             . ' ORDER BY c.archived_at IS NOT NULL, c.created_at DESC, c.id DESC';
         if ($limit !== null) {
             $sql .= ' LIMIT ' . (int) $limit;
         }
@@ -91,8 +156,19 @@ final class ClassService
     }
 
     /** Totals for the "8 classes · 212 students" line. */
-    public static function totalsForTeacher(int $teacherId): array
+    public static function totalsForTeacher(int $teacherId, bool $isAdmin = false): array
     {
+        if ($isAdmin) {
+            $stmt = db()->query(
+                'SELECT COUNT(DISTINCT c.id) AS classes, COUNT(m.id) AS students
+                   FROM classes c
+                   LEFT JOIN class_memberships m ON m.class_id = c.id AND m.removed_at IS NULL
+                  WHERE c.archived_at IS NULL'
+            );
+            $r = $stmt->fetch();
+            return ['classes' => (int) ($r['classes'] ?? 0), 'students' => (int) ($r['students'] ?? 0)];
+        }
+
         $stmt = db()->prepare(
             'SELECT COUNT(DISTINCT c.id) AS classes, COUNT(m.id) AS students
                FROM classes c
@@ -106,7 +182,7 @@ final class ClassService
 
     /**
      * The one class this person may manage, or null. Teachers only get their own classes;
-     * an administrator may open any class. Archived classes can still be opened (read only).
+     * an administrator may open any class. Archived classes can still be opened.
      */
     public static function findOwned(int $classId, array $user): ?array
     {
@@ -125,6 +201,34 @@ final class ClassService
         return $row === false ? null : $row;
     }
 
+    /** Lists quizzes assigned to a specific class with derived phase and submission counts. */
+    public static function quizzesForClass(int $classId): array
+    {
+        $stmt = db()->prepare(
+            "SELECT q.id, q.title, q.status, q.opens_at, q.closes_at, q.published_at, q.updated_at,
+                    (SELECT COUNT(*) FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS questions_count,
+                    (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id AND a.status IN ('submitted', 'graded')) AS submitted_count
+               FROM quizzes q
+              WHERE q.class_id = ?
+              ORDER BY q.status = 'archived' ASC, q.updated_at DESC, q.id DESC"
+        );
+        $stmt->execute([$classId]);
+        $now = utc_now();
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            if ($row['status'] === 'draft') {
+                $row['phase'] = 'draft';
+            } elseif ($row['status'] === 'archived') {
+                $row['phase'] = 'archived';
+            } else {
+                $row['phase'] = quiz_phase($row['opens_at'], $row['closes_at'], $now);
+            }
+            $row['window_formatted'] = format_window_manila($row['opens_at'], $row['closes_at']);
+            $out[] = $row;
+        }
+        return $out;
+    }
+
     /** Every class, for the administrator's overview. */
     public static function listAll(): array
     {
@@ -136,10 +240,25 @@ final class ClassService
         )->fetchAll();
     }
 
-    /** Compatibility helper for Day 5 admin view. */
-    public static function adminList(string $q = '', int $limit = 10): array
+    /** Filtered school classes for the administrator's directory. */
+    public static function adminList(string $q = '', ?int $limit = 10): array
     {
-        return self::listAll();
+        $sql = 'SELECT c.*, u.full_name AS owner_name,
+                       (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS student_count
+                  FROM classes c JOIN users u ON u.id = c.teacher_id';
+        $args = [];
+        if ($q !== '') {
+            $like = '%' . self::escapeLike($q) . '%';
+            $sql .= ' WHERE (c.name LIKE ? OR c.course_code LIKE ? OR c.section LIKE ? OR u.full_name LIKE ?)';
+            array_push($args, $like, $like, $like, $like);
+        }
+        $sql .= ' ORDER BY c.archived_at IS NOT NULL, c.created_at DESC, c.id DESC';
+        if ($limit !== null && $limit > 0) {
+            $sql .= ' LIMIT ' . (int) $limit;
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($args);
+        return $stmt->fetchAll();
     }
 
     /** Old code stops working immediately. Students already enrolled keep access. */
@@ -165,11 +284,113 @@ final class ClassService
             ->execute([$enabled ? 1 : 0, $classId]);
     }
 
-    /** Archive, never delete: attempts, grades and rosters are kept. Joining closes. */
+    /**
+     * Archive: attempts, grades and rosters are kept. Joining closes.
+     * Refuses to archive while the class has an open quiz, active in-progress attempts, or ungraded written responses.
+     */
     public static function archive(int $classId): void
     {
-        db()->prepare('UPDATE classes SET archived_at = ?, code_enabled = 0 WHERE id = ? AND archived_at IS NULL')
-            ->execute([utc_now(), $classId]);
+        $now = utc_now();
+        $pdo = db();
+
+        // Sweep any overdue attempts in this class first so expired sittings don't falsely block archiving
+        $qStmt = $pdo->prepare("SELECT id, opens_at, closes_at FROM quizzes WHERE class_id = ? AND status = 'published'");
+        $qStmt->execute([$classId]);
+        $publishedQuizzes = $qStmt->fetchAll();
+        foreach ($publishedQuizzes as $pq) {
+            AttemptService::finalizeOverdue((int) $pq['id'], null, $now);
+            if (quiz_phase($pq['opens_at'], $pq['closes_at'], $now) === 'open') {
+                throw new DomainException('Cannot archive this class while a published quiz is currently open.');
+            }
+        }
+
+        $ipStmt = $pdo->prepare(
+            "SELECT COUNT(*)
+               FROM quiz_attempts a
+               JOIN quizzes q ON q.id = a.quiz_id
+              WHERE q.class_id = ? AND a.status = 'in_progress'"
+        );
+        $ipStmt->execute([$classId]);
+        if ((int) $ipStmt->fetchColumn() > 0) {
+            throw new DomainException('Wait until all active student attempts in this class are finalized before archiving.');
+        }
+
+        $pendStmt = $pdo->prepare(
+            "SELECT COUNT(*)
+               FROM responses r
+               JOIN quiz_attempts a ON a.id = r.attempt_id
+               JOIN quiz_questions qq ON qq.id = r.quiz_question_id
+               JOIN quizzes q ON q.id = a.quiz_id
+              WHERE q.class_id = ?
+                AND a.status IN ('submitted', 'graded')
+                AND qq.type IN ('short', 'essay')
+                AND r.points_awarded IS NULL
+                AND TRIM(COALESCE(r.answer_text, '')) <> ''"
+        );
+        $pendStmt->execute([$classId]);
+        if ((int) $pendStmt->fetchColumn() > 0) {
+            throw new DomainException('Finish grading all pending written responses in this class before archiving.');
+        }
+
+        $pdo->prepare('UPDATE classes SET archived_at = ?, code_enabled = 0 WHERE id = ? AND archived_at IS NULL')
+            ->execute([$now, $classId]);
+    }
+
+    /** Restore an archived class back to active status (join code remains off until re-enabled). */
+    public static function unarchive(int $classId): void
+    {
+        db()->prepare('UPDATE classes SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL')
+            ->execute([$classId]);
+    }
+
+    /**
+     * Permanently deletes a class if it has no student quiz attempt history.
+     * Classes with historical attempts must be archived instead to protect academic records.
+     */
+    public static function delete(int $classId): void
+    {
+        $pdo = db();
+        $attStmt = $pdo->prepare(
+            'SELECT COUNT(*)
+               FROM quiz_attempts a
+               JOIN quizzes q ON q.id = a.quiz_id
+              WHERE q.class_id = ?'
+        );
+        $attStmt->execute([$classId]);
+        if ((int) $attStmt->fetchColumn() > 0) {
+            throw new DomainException('This class has student quiz records and cannot be permanently deleted. Archive the class instead.');
+        }
+
+        $pdo->beginTransaction();
+        try {
+            self::deleteInTransaction($pdo, $classId);
+            $pdo->commit();
+        } catch (Throwable $t) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $t;
+        }
+    }
+
+    /** Internal transaction-safe helper used by ClassService::delete() and AccountService::deleteAccount(). */
+    public static function deleteInTransaction(PDO $pdo, int $classId): void
+    {
+        $qStmt = $pdo->prepare('SELECT id FROM quizzes WHERE class_id = ?');
+        $qStmt->execute([$classId]);
+        $quizIds = array_map('intval', $qStmt->fetchAll(PDO::FETCH_COLUMN));
+
+        if ($quizIds !== []) {
+            $inQ = implode(',', array_fill(0, count($quizIds), '?'));
+            $pdo->prepare("UPDATE quizzes SET previous_version_id = NULL WHERE previous_version_id IN ($inQ)")
+                ->execute($quizIds);
+            foreach ($quizIds as $qid) {
+                QuizService::deleteInTransaction($pdo, $qid);
+            }
+        }
+
+        $pdo->prepare('DELETE FROM class_memberships WHERE class_id = ?')->execute([$classId]);
+        $pdo->prepare('DELETE FROM classes WHERE id = ?')->execute([$classId]);
     }
 
     // ---------------------------------------------------------------- roster
@@ -236,25 +457,29 @@ final class ClassService
         return 'added';
     }
 
-    /** Soft remove: the student's earlier attempts and grades are kept. */
+    /** Soft remove: the student's earlier attempts and grades are kept; any active sitting is finalized. */
     public static function removeStudent(int $classId, int $studentId): void
     {
+        $now = utc_now();
         db()->prepare('UPDATE class_memberships SET removed_at = ? WHERE class_id = ? AND student_id = ? AND removed_at IS NULL')
-            ->execute([utc_now(), $classId, $studentId]);
+            ->execute([$now, $classId, $studentId]);
+        AttemptService::finalizeInProgressForClassStudent($classId, $studentId, $now);
     }
 
     /**
      * Gives a student of THIS class a temporary password and forces a change at next sign-in.
+     * Also clears any login rate-limit lockout so the temporary password works immediately.
      * Returns the temporary password, or null if that student is not in this class.
      */
     public static function issueTemporaryPassword(int $classId, int $studentId): ?string
     {
         $stmt = db()->prepare(
-            "SELECT u.id FROM class_memberships m JOIN users u ON u.id = m.student_id
+            "SELECT u.id, u.username FROM class_memberships m JOIN users u ON u.id = m.student_id
               WHERE m.class_id = ? AND m.student_id = ? AND m.removed_at IS NULL AND u.role = 'student'"
         );
         $stmt->execute([$classId, $studentId]);
-        if ($stmt->fetchColumn() === false) {
+        $row = $stmt->fetch();
+        if ($row === false) {
             return null;
         }
         $temp = '';
@@ -263,6 +488,7 @@ final class ClassService
         }
         db()->prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
             ->execute([password_hash($temp, PASSWORD_DEFAULT), $studentId]);
+        RateLimiter::clearFor('login', (string) $row['username']);
         return $temp;
     }
 

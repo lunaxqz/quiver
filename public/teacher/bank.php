@@ -4,9 +4,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
-AttemptService::finalizeOverdue(null, $teacherId);
+$isAdmin   = ($user['role'] ?? '') === 'admin';
+AttemptService::finalizeOverdue(null, $isAdmin ? null : $teacherId);
 
 function bank_url(array $p): string
 {
@@ -16,39 +17,49 @@ function bank_url(array $p): string
 
 $tab      = ($_GET['tab'] ?? $_POST['tab'] ?? '') === 'archived' ? 'archived' : 'active';
 $archived = $tab === 'archived';
-$q    = mb_substr(trim((string) ($_GET['q'] ?? $_POST['q'] ?? '')), 0, 100);
-$type = (string) ($_GET['type'] ?? $_POST['type'] ?? '');
-$tag  = mb_substr(trim((string) ($_GET['tag'] ?? $_POST['tag'] ?? '')), 0, 40);
+$q        = mb_substr(trim((string) ($_GET['q'] ?? $_POST['q'] ?? '')), 0, 100);
+$type     = (string) ($_GET['type'] ?? $_POST['type'] ?? '');
+$tag      = mb_substr(trim((string) ($_GET['tag'] ?? $_POST['tag'] ?? '')), 0, 40);
 if (!isset(QuestionService::TYPES[$type])) {
     $type = '';
 }
 $page = max(1, (int) ($_GET['p'] ?? $_POST['p'] ?? 1));
 
-// Archive / restore (a bank question is hidden, never deleted; quizzes keep their own copies).
+// Archive, restore, or delete bank question (quizzes keep their own frozen copies).
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_verify();
     $qid    = (int) post_str('question_id');
     $action = post_str('action');
-    if (!in_array($action, ['archive', 'restore'], true) || QuestionService::find($qid, $teacherId) === null) {
+    if (!in_array($action, ['archive', 'restore', 'delete'], true) || QuestionService::find($qid, $teacherId, $isAdmin) === null) {
         abort_404();
     }
-    QuestionService::setArchived($qid, $teacherId, $action === 'archive');
-    flash_set($action === 'archive' ? 'Question archived. Quizzes that use it are not changed.' : 'Question restored to the active bank.');
+    if ($action === 'delete') {
+        QuestionService::delete($qid, $teacherId, $isAdmin);
+        flash_set('Question deleted from the bank. Quizzes that copied it keep their own copies.');
+    } else {
+        QuestionService::setArchived($qid, $teacherId, $action === 'archive', $isAdmin);
+        flash_set($action === 'archive' ? 'Question archived. Quizzes that use it are not changed.' : 'Question restored to the active bank.');
+    }
     redirect(bank_url(['tab' => $tab, 'q' => $q, 'type' => $type, 'tag' => $tag, 'p' => $page]));
 }
 
-$total = QuestionService::count($teacherId, $q, $type, $tag, $archived);
-$pages = max(1, (int) ceil($total / QuestionService::PER_PAGE));
-$page  = min($page, $pages);
-$rows  = QuestionService::list($teacherId, $q, $type, $tag, $page, $archived);
-$tags  = QuestionService::tagsFor($teacherId);
+$total       = QuestionService::count($teacherId, $q, $type, $tag, $archived, $isAdmin);
+$pages       = max(1, (int) ceil($total / QuestionService::PER_PAGE));
+$page        = min($page, $pages);
+$rows        = QuestionService::list($teacherId, $q, $type, $tag, $page, $archived, $isAdmin);
+$tags        = QuestionService::tagsFor($teacherId, $isAdmin);
 $filtered    = $q !== '' || $type !== '' || $tag !== '';
-$activeTotal = QuestionService::count($teacherId);
-$archTotal   = QuestionService::count($teacherId, '', '', '', true);
+$activeTotal = QuestionService::count($teacherId, '', '', '', false, $isAdmin);
+$archTotal   = QuestionService::count($teacherId, '', '', '', true, $isAdmin);
 
 teacher_start(
-    'Question bank', 'bank', 'teacher', ['/assets/css/classes.css', '/assets/css/bank.css'],
-    'Reusable questions, kept separate from the quizzes that use them.',
+    'Question bank',
+    'bank',
+    'teacher',
+    ['/assets/css/classes.css', '/assets/css/bank.css'],
+    $isAdmin
+        ? 'Manage reusable questions across all school classes. Existing quizzes keep independent copies.'
+        : 'Reusable questions, kept separate from the quizzes that use them.',
     '<a class="btn btn--primary btn--pill" href="/teacher/question.php">+ Add question</a>'
 );
 ?>
@@ -60,7 +71,7 @@ teacher_start(
 
   <form class="bank-filters" method="get" action="/teacher/bank.php">
     <?php if ($archived): ?><input type="hidden" name="tab" value="archived"><?php endif; ?>
-    <?= field('q', 'Search questions', 'text', ['value' => $q, 'placeholder' => 'Prompt or keyword', 'maxlength' => 100]) ?>
+    <?= field('q', 'Search questions', 'text', ['value' => $q, 'placeholder' => $isAdmin ? 'Prompt, keyword, or author' : 'Prompt or keyword', 'maxlength' => 100]) ?>
     <div class="field">
       <label class="field__label" for="type">Question type</label>
       <select class="input" id="type" name="type" data-autosubmit>
@@ -88,7 +99,7 @@ teacher_start(
     <?php elseif ($archived): ?>
       <?= state_empty('Nothing archived', 'Questions you archive wait here. You can restore them at any time.') ?>
     <?php else: ?>
-      <?= state_empty('Your bank is empty', 'Write your first question. You can reuse it in any quiz.', 'Add question', '/teacher/question.php') ?>
+      <?= state_empty('The question bank is empty', 'Write a reusable question for any quiz.', 'Add question', '/teacher/question.php') ?>
     <?php endif; ?>
   <?php else: ?>
     <table class="tbl tbl--bank">
@@ -98,27 +109,41 @@ teacher_start(
       </tr></thead>
       <tbody>
       <?php foreach ($rows as $r):
-          $tagList = array_filter(explode(',', (string) $r['tags']));
-          $n = (int) $r['used_in'];
+          $qid        = (int) $r['id'];
+          $tagList    = array_filter(explode(',', (string) $r['tags']));
+          $n          = (int) $r['used_in'];
+          $authorName = (string) ($r['author_name'] ?? $user['full_name']);
+          $delConfirm = $n > 0
+              ? 'Permanently delete this bank question? The ' . $n . ' quiz' . ($n === 1 ? '' : 'zes') . ' using it will keep their own frozen copies.'
+              : 'Permanently delete this bank question? This cannot be undone.';
       ?>
         <tr>
           <td class="q-prompt">
-            <a href="/teacher/question.php?id=<?= (int) $r['id'] ?>"><?= e(mb_strimwidth($r['prompt'], 0, 90, '…')) ?></a>
-            <span class="q-meta"><?= e($user['full_name']) ?> · Updated <?= e(to_manila($r['updated_at'], 'j M Y')) ?></span>
+            <a href="/teacher/question.php?id=<?= $qid ?>"><?= e(mb_strimwidth($r['prompt'], 0, 90, '…')) ?></a>
+            <span class="q-meta"><?= e($authorName) ?> · Updated <?= e(to_manila($r['updated_at'], 'j M Y')) ?></span>
           </td>
           <td><?= e(QuestionService::TYPES[$r['type']] ?? $r['type']) ?></td>
           <td><?= $tagList ? e(implode(' · ', $tagList)) : '<span class="muted-sm">None</span>' ?></td>
           <td><?= $n ?> quiz<?= $n === 1 ? '' : 'zes' ?></td>
           <td class="row-actions">
-            <a href="/teacher/question.php?id=<?= (int) $r['id'] ?>">Edit</a>
+            <a href="/teacher/question.php?id=<?= $qid ?>">Edit</a>
             <form class="inline-form" method="post" action="/teacher/bank.php"<?= $archived ? '' : ' data-confirm="' . e($n > 0 ? 'This question is used in ' . $n . ' quiz' . ($n === 1 ? '' : 'zes') . '. Archiving hides it from the bank only. Those quizzes keep their own copies. Archive it?' : 'Archive this question? You can restore it later.') . '"' ?>>
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="<?= $archived ? 'restore' : 'archive' ?>">
-              <input type="hidden" name="question_id" value="<?= (int) $r['id'] ?>">
+              <input type="hidden" name="question_id" value="<?= $qid ?>">
               <input type="hidden" name="tab" value="<?= e($tab) ?>"><input type="hidden" name="q" value="<?= e($q) ?>">
               <input type="hidden" name="type" value="<?= e($type) ?>"><input type="hidden" name="tag" value="<?= e($tag) ?>">
               <input type="hidden" name="p" value="<?= $page ?>">
               <button class="linklike linklike--quiet" type="submit"><?= $archived ? 'Restore' : 'Archive' ?></button>
+            </form>
+            <form class="inline-form" method="post" action="/teacher/bank.php" data-confirm="<?= e($delConfirm) ?>">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="question_id" value="<?= $qid ?>">
+              <input type="hidden" name="tab" value="<?= e($tab) ?>"><input type="hidden" name="q" value="<?= e($q) ?>">
+              <input type="hidden" name="type" value="<?= e($type) ?>"><input type="hidden" name="tag" value="<?= e($tag) ?>">
+              <input type="hidden" name="p" value="<?= $page ?>">
+              <button class="linklike linklike--danger" type="submit">Delete</button>
             </form>
           </td>
         </tr>
@@ -146,8 +171,7 @@ teacher_start(
   </section>
   <section class="card">
     <h2>Edits stay in the bank</h2>
-    <p class="muted-sm">Quiz questions are independent copies. Editing or archiving a bank question does not change existing quizzes or their records.</p>
+    <p class="muted-sm">Quiz questions are independent copies. Editing, archiving, or deleting a bank question does not change existing quizzes or their records.</p>
   </section>
 </div>
-<script src="/assets/js/classes.js" defer></script>
 <?php teacher_end();

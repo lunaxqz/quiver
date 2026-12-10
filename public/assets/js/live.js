@@ -52,7 +52,7 @@
   let untilCloseSeconds = parseInt(heroTimer ? heroTimer.dataset.seconds : 0, 10) || 0;
   let participantTimers = {}; // attemptId -> remainingSeconds
 
-  // ---- 1. Timers (1-second tick) ----
+  // ---- 1. Timers (1-second tick with Split-Digit Tabular Odometer) ----
   function formatMmSs(sec) {
     const s = Math.max(0, sec);
     const m = Math.floor(s / 60);
@@ -60,12 +60,33 @@
     return (m < 10 ? '0' : '') + m + ':' + (rem < 10 ? '0' : '') + rem;
   }
 
+  function setTimerReadout(el, text) {
+    if (!el) return;
+    if (window.QuiverMotion && typeof window.QuiverMotion.setOdometer === 'function') {
+      window.QuiverMotion.setOdometer(el, text);
+    } else {
+      el.textContent = text;
+    }
+  }
+
+  if (heroTimer) {
+    heroTimer.setAttribute('data-odom-val', (heroTimer.textContent || '').trim());
+  }
+  document.querySelectorAll('.live-timer-val[data-attempt-id]').forEach(function (el) {
+    const attId = el.getAttribute('data-attempt-id');
+    const initSec = parseInt(el.getAttribute('data-seconds') || '0', 10);
+    el.setAttribute('data-odom-val', (el.textContent || '').trim());
+    if (attId && initSec > 0) {
+      participantTimers[attId] = initSec;
+    }
+  });
+
   setInterval(function () {
     // Tick hero timer
     if (untilCloseSeconds > 0) {
       untilCloseSeconds--;
       if (heroTimer) {
-        heroTimer.textContent = formatMmSs(untilCloseSeconds);
+        setTimerReadout(heroTimer, formatMmSs(untilCloseSeconds));
       }
     }
 
@@ -75,15 +96,16 @@
         participantTimers[attId] = sec - 1;
         const cell = document.querySelector(`.live-timer-val[data-attempt-id="${attId}"]`);
         if (cell) {
-          cell.textContent = formatMmSs(participantTimers[attId]);
+          setTimerReadout(cell, formatMmSs(participantTimers[attId]));
           if (participantTimers[attId] <= 300) {
             cell.classList.add('live-tbl__time-urgent');
           }
         }
       } else {
         const cell = document.querySelector(`.live-timer-val[data-attempt-id="${attId}"]`);
-        if (cell && cell.textContent !== '00:00' && cell.textContent !== '—') {
-          cell.textContent = '00:00';
+        const curVal = cell ? (cell.getAttribute('data-odom-val') || cell.textContent || '').trim() : '';
+        if (cell && curVal !== '00:00' && curVal !== '—') {
+          setTimerReadout(cell, '00:00');
           cell.classList.add('live-tbl__time-urgent');
         }
       }
@@ -101,6 +123,10 @@
       const res = await fetch(`/api/live.php?quiz_id=${quizId}`, {
         headers: { Accept: 'application/json' },
       });
+      if (res.status === 401) {
+        window.location.href = '/login.php';
+        return;
+      }
       if (!res.ok) return;
       const json = await res.json();
       if (!json.ok || !json.data) return;
@@ -125,7 +151,7 @@
       if (heroHeadline) heroHeadline.textContent = data.hero.headline;
       if (heroMeta) heroMeta.textContent = data.hero.submeta;
       untilCloseSeconds = data.hero.until_close_seconds || 0;
-      if (heroTimer) heroTimer.textContent = data.hero.until_close_formatted;
+      if (heroTimer) setTimerReadout(heroTimer, data.hero.until_close_formatted);
     }
 
     // 2. Update Attention Banner
@@ -229,7 +255,8 @@
     const timeTd = document.createElement('td');
     if (p.state_code === 'working' || p.state_code === 'disconnected') {
       const isUrgent = (p.time_left_seconds || 0) <= 300;
-      timeTd.innerHTML = `<span class="live-timer-val live-tbl__time-active ${isUrgent ? 'live-tbl__time-urgent' : ''}" data-attempt-id="${p.attempt_id}">${escapeHtml(p.time_left_display)}</span>`;
+      const disp = escapeHtml(p.time_left_display);
+      timeTd.innerHTML = `<span class="live-timer-val live-tbl__time-active ${isUrgent ? 'live-tbl__time-urgent' : ''}" data-attempt-id="${p.attempt_id}" data-odom-val="${disp}">${disp}</span>`;
     } else {
       timeTd.className = 'live-tbl__num';
       timeTd.textContent = '—';

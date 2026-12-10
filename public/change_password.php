@@ -26,6 +26,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     if (mb_strlen($new) < 10)         { $errors['new_password'] = 'Use at least 10 characters.'; }
+    elseif (trim($new) === '')        { $errors['new_password'] = 'Password cannot be only spaces.'; }
     elseif (mb_strlen($new) > 128)    { $errors['new_password'] = 'Use 128 characters or fewer.'; }
     elseif ($new === $current)        { $errors['new_password'] = 'Choose a password different from your current one.'; }
     elseif (strcasecmp($new, (string) $user['username']) === 0) { $errors['new_password'] = 'Your password cannot be the same as your username.'; }
@@ -43,8 +44,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 _page_head('Change password', ['/assets/css/auth.css'], 'auth');
 ?>
 <header class="auth-top">
-  <a class="auth-brand" href="/">QUIVER</a>
-  <span class="auth-tag"><?= e($user['full_name']) ?> · <form class="inline-form" method="post" action="/logout.php"><?= csrf_field() ?><button class="linklike" type="submit">Sign out</button></form></span>
+  <a class="brand-lockup" href="/"><span>QUIVER</span></a>
+  <span class="auth-tag">
+    <?= _theme_toggle_btn() ?>
+    <span><?= e($user['full_name']) ?></span>
+    <span>·</span>
+    <form class="inline-form" method="post" action="/logout.php"><?= csrf_field() ?><button class="linklike" type="submit">Sign out</button></form>
+  </span>
 </header>
 
 <main class="auth-main auth-narrow">

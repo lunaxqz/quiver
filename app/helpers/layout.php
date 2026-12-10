@@ -78,23 +78,40 @@ function _who(): array
     return $u ?? ['full_name' => 'Not signed in', 'role' => ''];
 }
 
+/** Crisp 16x16 monochrome stroke icons for sidebar navigation. */
+function _nav_icon(string $name): string
+{
+    $svg = match ($name) {
+        'overview' => '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+        'accounts' => '<circle cx="6" cy="5.2" r="2.4"/><path d="M1.8 13.2c0-2.1 1.9-3.6 4.2-3.6s4.2 1.5 4.2 3.6"/><circle cx="11.4" cy="5.8" r="1.8"/><path d="M11.6 9.8c1.5.2 2.6 1.3 2.6 3"/>',
+        'classes'  => '<path d="M2.5 3.5h4.2c1 0 1.3.4 1.3 1.2v8.3c0-.6-.5-1-1.3-1H2.5z"/><path d="M13.5 3.5H9.3c-1 0-1.3.4-1.3 1.2v8.3c0-.6.5-1 1.3-1h4.2z"/>',
+        'bank'     => '<path d="M8 2.2 2.2 5.2 8 8.2l5.8-3z"/><path d="M2.2 8.2 8 11.2l5.8-3"/><path d="M2.2 11.1 8 14.1l5.8-3"/>',
+        'quizzes'  => '<rect x="3" y="2.2" width="10" height="11.6" rx="1.4"/><path d="M5.6 5.8h4.8M5.6 8.5h4.8M5.6 11.2h2.8"/>',
+        'grading'  => '<path d="M3 3.2h10a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H6.5L3 14v-2.4H3a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1z"/><path d="m6 7.4 1.5 1.5 3-3"/>',
+        'reports'  => '<path d="M3.5 13V8.2M8 13V4.2M12.5 13V6.4"/>',
+        default    => '<circle cx="8" cy="8" r="3"/>',
+    };
+    return '<svg class="t-nav__icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $svg . '</svg>';
+}
+
 /**
- * Teacher & Administrator workspace frame with numbered workflow navigation.
+ * Teacher & Administrator workspace frame with flush architectural sidebar.
  */
 function teacher_start(string $title, string $active = '', string $role = 'teacher', array $extraCss = [], string $subtitle = '', string $action = ''): void
 {
     _page_head($title, $extraCss);
     $who = _who();
-    $roleLabel = match ((string) ($who['role'] ?? '')) {
-        'admin'   => 'School Administrator',
-        'teacher' => 'Teacher',
+    $actualRole = (($who['role'] ?? '') === 'admin') ? 'admin' : $role;
+    $roleLabel = match ($actualRole) {
+        'admin'   => 'Administrator workspace',
+        'teacher' => 'Teacher workspace',
         default   => ucfirst((string) ($who['role'] ?? '')),
     };
 
     $gradingBadge = 0;
-    if ($role === 'teacher' && isset($who['id']) && (int) $who['id'] > 0 && class_exists('GradingService')) {
+    if (in_array($actualRole, ['teacher', 'admin'], true) && isset($who['id']) && (int) $who['id'] > 0 && class_exists('GradingService')) {
         try {
-            $gradingBadge = GradingService::pendingCountForTeacher((int) $who['id']);
+            $gradingBadge = GradingService::pendingCountForTeacher((int) $who['id'], $actualRole === 'admin');
         } catch (Throwable) {
             $gradingBadge = 0;
         }
@@ -102,56 +119,53 @@ function teacher_start(string $title, string $active = '', string $role = 'teach
 
     echo '<div class="t-shell"><aside class="t-rail">'
        . '<div class="t-rail__top">'
-       . '<a class="brand-lockup" href="/"><span class="brand-mark" aria-hidden="true">Q</span><span>QUIVER</span></a>'
+       . '<a class="brand-lockup" href="/"><span>QUIVER</span></a>'
        . _theme_toggle_btn()
        . '</div>';
 
-    if ($role === 'admin') {
-        $adminLinks = [
-            'accounts' => ['1', 'People & passwords', '/admin/index.php'],
-            'classes'  => ['2', 'Class records',      '/admin/classes.php'],
+    if ($actualRole === 'admin') {
+        $navLinks = [
+            'overview' => ['Overview',      '/teacher/index.php'],
+            'accounts' => ['Accounts',      '/admin/index.php'],
+            'classes'  => ['Classes',       '/admin/classes.php'],
+            'bank'     => ['Question bank', '/teacher/bank.php'],
+            'quizzes'  => ['Quizzes',       '/teacher/quizzes.php'],
+            'grading'  => ['Grading',       '/teacher/grading.php'],
+            'reports'  => ['Reports',       '/teacher/reports.php'],
         ];
-        echo '<div class="t-nav-group"><p class="t-nav-heading">School office steps</p><nav class="t-nav" aria-label="Main">';
-        foreach ($adminLinks as $key => [$step, $label, $href]) {
-            $cur = $key === $active ? ' aria-current="page"' : '';
-            echo '<a href="' . $href . '"' . $cur . '>'
-               . '<span class="t-nav__step" aria-hidden="true">' . $step . '</span>'
-               . '<span class="t-nav__label">' . $label . '</span></a>';
-        }
-        echo '</nav></div>';
+        $navAria = 'Administrator navigation';
     } else {
-        $ovCur = $active === 'overview' ? ' aria-current="page"' : '';
-        echo '<div class="t-nav-group"><p class="t-nav-heading">Start here</p><nav class="t-nav" aria-label="Overview">'
-           . '<a href="/teacher/index.php"' . $ovCur . '>'
-           . '<span class="t-nav__step" aria-hidden="true">★</span>'
-           . '<span class="t-nav__label">Today\'s Overview</span></a></nav></div>';
-
-        $teacherSteps = [
-            'classes' => ['1', 'Set Up Classes',   '/teacher/classes.php'],
-            'bank'    => ['2', 'Write Questions',  '/teacher/bank.php'],
-            'quizzes' => ['3', 'Schedule Quizzes', '/teacher/quizzes.php'],
-            'grading' => ['4', 'Grade Answers',    '/teacher/grading.php'],
-            'reports' => ['5', 'Share Scores',     '/teacher/reports.php'],
+        $navLinks = [
+            'overview' => ['Overview',      '/teacher/index.php'],
+            'classes'  => ['Classes',       '/teacher/classes.php'],
+            'bank'     => ['Question bank', '/teacher/bank.php'],
+            'quizzes'  => ['Quizzes',       '/teacher/quizzes.php'],
+            'grading'  => ['Grading',       '/teacher/grading.php'],
+            'reports'  => ['Reports',       '/teacher/reports.php'],
         ];
-        echo '<div class="t-nav-group"><p class="t-nav-heading">Your teaching steps</p><nav class="t-nav" aria-label="Teaching workflow">';
-        foreach ($teacherSteps as $key => [$step, $label, $href]) {
-            $cur = $key === $active ? ' aria-current="page"' : '';
-            $badgeHtml = ($key === 'grading' && $gradingBadge > 0)
-                ? ' <span class="t-nav__badge" id="nav-grading-badge">' . $gradingBadge . '</span>'
-                : ($key === 'grading' ? ' <span class="t-nav__badge" id="nav-grading-badge" hidden>0</span>' : '');
-            echo '<a href="' . $href . '"' . $cur . '>'
-               . '<span class="t-nav__step" aria-hidden="true">' . $step . '</span>'
-               . '<span class="t-nav__label">' . $label . '</span>'
-               . $badgeHtml . '</a>';
-        }
-        echo '</nav></div>';
+        $navAria = 'Teacher navigation';
     }
 
-    echo '<div class="t-user"><strong>' . htmlspecialchars((string) $who['full_name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</strong>'
+    echo '<nav class="t-nav" aria-label="' . $navAria . '">';
+    foreach ($navLinks as $key => [$label, $href]) {
+        $cur = $key === $active ? ' aria-current="page"' : '';
+        $badgeHtml = ($key === 'grading' && $gradingBadge > 0)
+            ? ' <span class="t-nav__badge" id="nav-grading-badge">' . $gradingBadge . '</span>'
+            : ($key === 'grading' ? ' <span class="t-nav__badge" id="nav-grading-badge" hidden>0</span>' : '');
+        echo '<a href="' . $href . '"' . $cur . '>'
+           . _nav_icon($key)
+           . '<span class="t-nav__label">' . $label . '</span>'
+           . $badgeHtml . '</a>';
+    }
+    echo '</nav>';
+
+    echo '<div class="t-user">'
+       . '<strong class="t-user__name">' . htmlspecialchars((string) $who['full_name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</strong>'
        . '<span class="t-user__meta">' . htmlspecialchars($roleLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span>'
        . '<div class="t-user__actions">'
-       . '<a class="btn btn--sm btn--quiet" href="/change_password.php">Password</a>'
-       . _signout_form('btn btn--sm')
+       . '<a class="t-user__link" href="/change_password.php">Password</a>'
+       . '<span class="t-user__sep" aria-hidden="true">·</span>'
+       . _signout_form('t-user__link')
        . '</div></div></aside>'
        . '<main class="t-main"><div class="t-content">'
        . '<div class="page-head' . ($subtitle !== '' || $action !== '' ? ' page-head--clean' : '') . '"><div><h1>' . htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h1>'
@@ -165,7 +179,7 @@ function teacher_end(): void
 }
 
 /**
- * Student frame with floating clay header, clear home navigation, and theme toggle.
+ * Student frame with flush structural topbar, clear home navigation, and theme toggle.
  */
 function student_start(string $title, string $context = '', bool $ownHead = false, array $extraCss = []): void
 {
@@ -180,22 +194,21 @@ function student_start(string $title, string $context = '', bool $ownHead = fals
     $onAttempt  = str_ends_with($scriptName, '/student/attempt.php');
     $onHome     = str_ends_with($scriptName, '/student/index.php');
 
-    echo '<header class="s-header">'
+    echo '<header class="s-header"><div class="s-header__inner">'
        . '<div class="s-header__left">'
-       . '<a class="brand-lockup" href="/student/index.php"><span class="brand-mark" aria-hidden="true">Q</span><span>QUIVER</span></a>';
+       . '<a class="brand-lockup" href="/student/index.php"><span>QUIVER</span></a>';
     if (!$onAttempt) {
-        echo '<nav aria-label="Student navigation"><a class="btn btn--sm' . ($onHome ? '' : ' btn--quiet') . '" href="/student/index.php"'
-           . ($onHome ? ' aria-current="page"' : '') . '>My Classes &amp; Quizzes</a></nav>';
+        echo '<nav class="s-nav" aria-label="Student navigation"><a class="s-nav__link"' . ($onHome ? ' aria-current="page"' : '') . ' href="/student/index.php">Classes &amp; quizzes</a></nav>';
     }
     echo '</div>'
        . '<div class="s-header__right">'
        . _theme_toggle_btn()
        . '<span class="s-who"><span class="s-who__name">' . htmlspecialchars($displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span></span>';
     if (!$onAttempt) {
-        echo '<a class="btn btn--sm btn--quiet" href="/change_password.php">Password</a>'
-           . _signout_form('btn btn--sm');
+        echo '<a class="t-user__link" href="/change_password.php">Password</a>'
+           . _signout_form('btn btn--sm btn--quiet');
     }
-    echo '</div></header><main class="s-main">';
+    echo '</div></div></header><main class="s-main">';
 
     if (!$ownHead) {
         echo '<div class="page-head"><h1>' . htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h1></div>';

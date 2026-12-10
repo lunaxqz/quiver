@@ -611,11 +611,26 @@
           window.location.href = data.redirect_url || ('/student/receipt.php?id=' + encodeURIComponent(String(attempt.id)));
           return;
         }
+        if (result.status === 401) {
+          attemptClosed = true;
+          clearRetryTimer();
+          setSaveIndicator('offline', 'Session expired · redirecting to sign in…');
+          window.location.href = '/login.php';
+          return;
+        }
+        if (result.status === 409 || data.status === 'voided') {
+          attemptClosed = true;
+          clearRetryTimer();
+          clearLocalDraft();
+          window.location.href = '/student/receipt.php?id=' + encodeURIComponent(String(attempt.id));
+          return;
+        }
         isSubmitting = false;
         if (revSubmitBtn) {
           revSubmitBtn.disabled = !(revConfirmCheck && revConfirmCheck.checked);
           revSubmitBtn.textContent = 'Submit final attempt';
         }
+        setSaveIndicator('offline', data.error || 'Could not submit attempt. Please reload and try again.');
       })
       .catch(function () {
         isSubmitting = false;
@@ -1006,6 +1021,21 @@
 
         if (typeof data.remaining_seconds === 'number') {
           resyncFromServer(data.remaining_seconds);
+        }
+
+        if (result.status === 401) {
+          attemptClosed = true;
+          clearRetryTimer();
+          setSaveIndicator('offline', 'Session expired · answers kept on this device. Redirecting to sign in…');
+          window.location.href = '/login.php';
+          return false;
+        }
+
+        if (result.status === 403 || result.status === 404) {
+          attemptClosed = true;
+          clearRetryTimer();
+          setSaveIndicator('offline', data.error || 'This attempt is no longer active. Reload the page.');
+          return false;
         }
 
         if (result.status === 409 || data.status === 'submitted' || data.status === 'graded' || data.status === 'voided') {

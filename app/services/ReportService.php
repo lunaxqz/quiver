@@ -32,68 +32,81 @@ final class ReportService
      *
      * @return list<array>
      */
-    public static function listQuizzesForReports(int $teacherId): array
+    public static function listQuizzesForReports(int $teacherId, bool $isAdmin = false): array
     {
-        AttemptService::finalizeOverdue(null, $teacherId);
+        AttemptService::finalizeOverdue(null, $isAdmin ? null : $teacherId);
 
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = db()->prepare(
-            "SELECT q.id, q.title, q.class_id, q.status, q.opens_at, q.closes_at,
+            "SELECT q.id, q.title, q.class_id, q.status, q.opens_at, q.closes_at, q.published_at,
                     q.score_policy, q.score_release, q.review_release, q.release_at,
-                    c.name AS class_name, c.course_code, c.section,
+                    c.name AS class_name, c.course_code, c.section, u.full_name AS owner_name,
                     (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS roster_count,
                     (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id AND a.status IN ('submitted', 'graded')) AS submitted_count,
                     (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id AND a.status = 'graded') AS graded_count
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
-                AND q.status = 'published'
-              ORDER BY submitted_count DESC, q.updated_at DESC, q.id DESC"
+               JOIN users u ON u.id = c.teacher_id
+              WHERE {$whereOwner}
+                AND (q.status = 'published' OR (q.status = 'archived' AND q.published_at IS NOT NULL))
+              ORDER BY q.status = 'archived' ASC, submitted_count DESC, q.updated_at DESC, q.id DESC"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         return $stmt->fetchAll();
     }
 
     /**
-     * Releases or holds scores or answer review for a quiz owned by `$teacherId`,
+     * Releases or holds scores or answer review for a quiz owned by `$teacherId` (or any quiz when `$isAdmin`),
      * or updates the quiz's release schedule/mode.
      *
      * @param 'release_scores'|'hold_scores'|'release_review'|'hold_review'|'save_release_settings' $action
-     * @return array{result: 'ok'|'not_found'|'has_pending'|'invalid_schedule', error?: string}
+     * @return array{result: 'ok'|'not_found'|'has_pending'|'invalid_schedule'|'archived_locked', error?: string}
      */
     public static function updateRelease(
         int $quizId,
         int $teacherId,
         string $action,
         array $settings = [],
-        ?string $nowUtc = null
+        ?string $nowUtc = null,
+        bool $isAdmin = false
     ): array {
-        AttemptService::finalizeOverdue($quizId, $teacherId, $nowUtc);
+        AttemptService::finalizeOverdue($quizId, $isAdmin ? null : $teacherId, $nowUtc);
 
         $now = $nowUtc ?? utc_now();
         $pdo = db();
         $pdo->beginTransaction();
         try {
+            $whereOwner = $isAdmin ? '' : ' AND c.teacher_id = ?';
             $lock = $pdo->prepare(
                 "SELECT q.*
                    FROM quizzes q
                    JOIN classes c ON c.id = q.class_id
-                  WHERE q.id = ? AND c.teacher_id = ?
+                  WHERE q.id = ?{$whereOwner}
                   FOR UPDATE"
             );
-            $lock->execute([$quizId, $teacherId]);
+            $lock->execute($isAdmin ? [$quizId] : [$quizId, $teacherId]);
             $quiz = $lock->fetch();
             if ($quiz === false) {
                 $pdo->rollBack();
                 return ['result' => 'not_found'];
             }
 
+            if ($quiz['status'] === 'archived' && $action === 'hold_scores') {
+                $pdo->rollBack();
+                return [
+                    'result' => 'archived_locked',
+                    'error'  => 'Restore this archived quiz before holding scores.',
+                ];
+            }
+
             if ($action === 'release_scores') {
-                // Stamp score_released_at = now on all graded attempts (and submitted attempts that have no ungraded written items)
+                // Stamp score_released_at = now ONLY on fully graded attempts.
+                // Attempts still awaiting written grading are released automatically by GradingService once graded.
                 $pdo->prepare(
                     "UPDATE quiz_attempts
                         SET score_released_at = COALESCE(score_released_at, ?)
                       WHERE quiz_id = ?
-                        AND status IN ('submitted', 'graded')"
+                        AND status = 'graded'"
                 )->execute([$now, $quizId]);
 
                 $pdo->prepare(
@@ -120,7 +133,7 @@ final class ReportService
                     "UPDATE quiz_attempts
                         SET review_released_at = COALESCE(review_released_at, ?)
                       WHERE quiz_id = ?
-                        AND status IN ('submitted', 'graded')"
+                        AND status = 'graded'"
                 )->execute([$now, $quizId]);
 
                 $pdo->prepare(
@@ -167,6 +180,14 @@ final class ReportService
                     }
                 } elseif (array_key_exists('release_at_utc', $settings)) {
                     $releaseAtUtc = $settings['release_at_utc'];
+                }
+
+                if ($quiz['status'] === 'archived' && $scoreMode === 'manual') {
+                    $pdo->rollBack();
+                    return [
+                        'result' => 'archived_locked',
+                        'error'  => 'Restore this archived quiz before holding scores.',
+                    ];
                 }
 
                 if (($scoreMode === 'scheduled' || $reviewMode === 'scheduled') && ($releaseAtUtc === null || $releaseAtUtc === '')) {
@@ -244,22 +265,24 @@ final class ReportService
         int $teacherId,
         string $search = '',
         int $page = 1,
-        ?string $nowUtc = null
+        ?string $nowUtc = null,
+        bool $isAdmin = false
     ): ?array {
-        AttemptService::finalizeOverdue($quizId, $teacherId, $nowUtc);
+        AttemptService::finalizeOverdue($quizId, $isAdmin ? null : $teacherId, $nowUtc);
         $now = $nowUtc ?? utc_now();
         $pdo = db();
 
+        $whereOwner = $isAdmin ? '' : ' AND c.teacher_id = ?';
         $qStmt = $pdo->prepare(
-            'SELECT q.*,
+            "SELECT q.*,
                     c.name AS class_name, c.course_code, c.section,
                     t.full_name AS teacher_name
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
                JOIN users t ON t.id = c.teacher_id
-              WHERE q.id = ? AND c.teacher_id = ?'
+              WHERE q.id = ?{$whereOwner}"
         );
-        $qStmt->execute([$quizId, $teacherId]);
+        $qStmt->execute($isAdmin ? [$quizId] : [$quizId, $teacherId]);
         $quiz = $qStmt->fetch();
         if ($quiz === false) {
             return null;
@@ -331,10 +354,13 @@ final class ReportService
         $pendingWrittenCount = (int) $pStmt->fetchColumn();
 
         // Group attempts by student
-        $attemptsByStudent = [];
-        $voidedCount       = 0;
-        $inProgressCount   = 0;
-        $studentMeta       = [];
+        $attemptsByStudent   = [];
+        $voidedCount         = 0;
+        $inProgressCount     = 0;
+        $rawCompletedCnt     = 0;
+        $rawGradedCnt        = 0;
+        $rawReleasedScoreCnt = 0;
+        $studentMeta         = [];
 
         foreach ($roster as $st) {
             $sid = (int) $st['student_id'];
@@ -360,6 +386,14 @@ final class ReportService
             }
             if ($a['status'] === 'in_progress') {
                 $inProgressCount++;
+            } elseif (in_array((string) $a['status'], ['submitted', 'graded'], true)) {
+                $rawCompletedCnt++;
+                if ($a['status'] === 'graded') {
+                    $rawGradedCnt++;
+                    if ($a['score_released_at'] !== null && (string) $a['score_released_at'] <= $now) {
+                        $rawReleasedScoreCnt++;
+                    }
+                }
             }
             $attemptsByStudent[$sid][] = $a;
         }
@@ -514,6 +548,16 @@ final class ReportService
         $releaseAtManila = $quiz['release_at'] !== null ? to_manila((string) $quiz['release_at'], 'D j M Y, H:i') : '';
         $releaseAtInput  = $quiz['release_at'] !== null ? to_manila_input((string) $quiz['release_at']) : '';
 
+        $scoresReleased  = $completedAttemptCnt > 0
+            ? ($allScoreReleased && $anyScoreReleased)
+            : quiz_scores_released($quiz, 0, 0, 0, $now);
+        $reviewsReleased = $completedAttemptCnt > 0
+            ? ($allReviewReleased && $anyReviewReleased)
+            : ($quiz['review_release'] === 'on_submission'
+                || ($quiz['review_release'] === 'scheduled' && $quiz['release_at'] !== null && (string) $quiz['release_at'] <= $now));
+        $archiveScoresOk = quiz_scores_released($quiz, $rawCompletedCnt, $rawGradedCnt, $rawReleasedScoreCnt, $now);
+        $archiveElig     = quiz_archive_eligibility($quiz, $inProgressCount, $pendingWrittenCount, $archiveScoresOk, $now);
+
         return [
             'quiz' => [
                 'id'                    => (int) $quiz['id'],
@@ -542,8 +586,10 @@ final class ReportService
                 'pending_written_count' => $pendingWrittenCount,
                 'voided_count'          => $voidedCount,
                 'in_progress_count'     => $inProgressCount,
-                'scores_released'       => $allScoreReleased && $anyScoreReleased,
-                'reviews_released'      => $allReviewReleased && $anyReviewReleased,
+                'scores_released'       => $scoresReleased,
+                'reviews_released'      => $reviewsReleased,
+                'can_archive'           => $archiveElig['can_archive'],
+                'archive_block_reason'  => $archiveElig['reason'],
             ],
             'stats'            => $stats,
             'students'         => $pagedRows,
@@ -568,9 +614,16 @@ final class ReportService
             return null;
         }
 
+        // Prefer fully graded attempts when at least one exists so an ungraded retake does not replace a graded score.
+        $gradedOnly = array_values(array_filter(
+            $completedAttempts,
+            static fn(array $a): bool => (string) ($a['status'] ?? '') === 'graded'
+        ));
+        $pool = !empty($gradedOnly) ? $gradedOnly : $completedAttempts;
+
         if ($scorePolicy === 'latest') {
-            $best = $completedAttempts[0];
-            foreach ($completedAttempts as $a) {
+            $best = $pool[0];
+            foreach ($pool as $a) {
                 if ((int) $a['attempt_no'] >= (int) $best['attempt_no']) {
                     $best = $a;
                 }
@@ -580,8 +633,8 @@ final class ReportService
 
         // Default: 'highest' — pick the attempt with the highest score (tie-break by latest attempt_no).
         // Graded/scored attempts beat unscored attempts.
-        $best = $completedAttempts[0];
-        foreach ($completedAttempts as $a) {
+        $best = $pool[0];
+        foreach ($pool as $a) {
             $aScore = $a['score'] !== null ? (float) $a['score'] : -1.0;
             $bScore = $best['score'] !== null ? (float) $best['score'] : -1.0;
             if ($aScore > $bScore + 0.0001) {
@@ -659,9 +712,9 @@ final class ReportService
      * Generates a complete CSV string with UTF-8 BOM (`\xEF\xBB\xBF`) and formula-sanitized cells
      * for a quiz owned by `$teacherId`, or returns `null` if the quiz is not found / not owned.
      */
-    public static function exportCsv(int $quizId, int $teacherId, ?string $nowUtc = null): ?array
+    public static function exportCsv(int $quizId, int $teacherId, ?string $nowUtc = null, bool $isAdmin = false): ?array
     {
-        $report = self::reportForQuiz($quizId, $teacherId, '', 1, $nowUtc);
+        $report = self::reportForQuiz($quizId, $teacherId, '', 1, $nowUtc, $isAdmin);
         if ($report === null) {
             return null;
         }

@@ -84,3 +84,26 @@ function require_role(string ...$roles): array
     }
     return $user;
 }
+
+/**
+ * JSON API authentication & authorization guard.
+ * Enforces active session, mandatory temporary-password change, and allowed role(s).
+ */
+function require_api_role(string ...$roles): array
+{
+    $user = current_user();
+    if ($user === null) {
+        json_out(['error' => 'Not signed in'], 401);
+    }
+    if ((int) ($user['must_change_password'] ?? 0) === 1) {
+        json_out([
+            'error'                => 'You must change your temporary password before continuing.',
+            'must_change_password' => true,
+            'redirect_url'         => '/change_password.php',
+        ], 403);
+    }
+    if ($roles !== [] && !in_array((string) ($user['role'] ?? ''), $roles, true)) {
+        json_out(['error' => 'Not found'], 404);
+    }
+    return $user;
+}

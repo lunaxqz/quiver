@@ -42,21 +42,25 @@ final class TodayService
      *   server_now_utc: string
      * }
      */
-    public static function overviewForTeacher(int $teacherId, ?string $nowUtc = null, int $limit = 5): array
-    {
-        AttemptService::finalizeOverdue(null, $teacherId, $nowUtc);
+    public static function overviewForTeacher(
+        int $teacherId,
+        ?string $nowUtc = null,
+        int $limit = 5,
+        bool $isAdmin = false
+    ): array {
+        AttemptService::finalizeOverdue(null, $isAdmin ? null : $teacherId, $nowUtc);
 
         $now = $nowUtc ?? utc_now();
         $nowTs = strtotime($now . ' UTC');
         $pdo = db();
 
         $candidates = array_merge(
-            self::queryClosingSoon($pdo, $teacherId, $now, $nowTs),
-            self::queryDisconnected($pdo, $teacherId, $now, $nowTs),
-            self::queryNeedsGrading($pdo, $teacherId, $now, $nowTs),
-            self::queryReadyToRelease($pdo, $teacherId, $now, $nowTs),
-            self::queryOpensSoon($pdo, $teacherId, $now, $nowTs),
-            self::queryIncompleteDrafts($pdo, $teacherId, $now, $nowTs)
+            self::queryClosingSoon($pdo, $teacherId, $now, $nowTs, $isAdmin),
+            self::queryDisconnected($pdo, $teacherId, $now, $nowTs, $isAdmin),
+            self::queryNeedsGrading($pdo, $teacherId, $now, $nowTs, $isAdmin),
+            self::queryReadyToRelease($pdo, $teacherId, $now, $nowTs, $isAdmin),
+            self::queryOpensSoon($pdo, $teacherId, $now, $nowTs, $isAdmin),
+            self::queryIncompleteDrafts($pdo, $teacherId, $now, $nowTs, $isAdmin)
         );
 
         $ranked = rank_today($candidates, $limit);
@@ -72,8 +76,8 @@ final class TodayService
             'today_items'    => $ranked,
             'hero_item'      => $heroItem,
             'also_today'     => $alsoToday,
-            'summary'        => self::querySummaryCounts($pdo, $teacherId),
-            'this_week'      => self::queryThisWeekQuizzes($pdo, $teacherId, $now, $nowTs),
+            'summary'        => self::querySummaryCounts($pdo, $teacherId, $isAdmin),
+            'this_week'      => self::queryThisWeekQuizzes($pdo, $teacherId, $now, $nowTs, $isAdmin),
             'server_now_utc' => $now,
         ];
     }
@@ -83,9 +87,10 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryClosingSoon(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryClosingSoon(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
         $cutoffUtc = gmdate('Y-m-d H:i:s', $nowTs + self::CLOSING_SOON_SECONDS);
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
 
         $stmt = $pdo->prepare(
             "SELECT q.id, q.title, q.class_id, q.opens_at, q.closes_at,
@@ -93,7 +98,7 @@ final class TodayService
                     (SELECT COUNT(*) FROM class_memberships m WHERE m.class_id = c.id AND m.removed_at IS NULL) AS roster_count
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
                 AND q.opens_at <= ?
@@ -101,7 +106,7 @@ final class TodayService
                 AND q.closes_at <= ?
               ORDER BY q.closes_at ASC, q.id ASC"
         );
-        $stmt->execute([$teacherId, $now, $now, $cutoffUtc]);
+        $stmt->execute($isAdmin ? [$now, $now, $cutoffUtc] : [$teacherId, $now, $now, $cutoffUtc]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -162,9 +167,10 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryDisconnected(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryDisconnected(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
         $cutoffUtc = gmdate('Y-m-d H:i:s', $nowTs - self::DISCONNECT_SECONDS);
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
 
         $stmt = $pdo->prepare(
             "SELECT a.id AS attempt_id, a.quiz_id, a.student_id, a.started_at, a.deadline_at, a.last_seen_at,
@@ -174,7 +180,7 @@ final class TodayService
                JOIN quizzes q ON q.id = a.quiz_id
                JOIN classes c ON c.id = q.class_id
                JOIN users u ON u.id = a.student_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
                 AND q.opens_at <= ?
@@ -184,7 +190,7 @@ final class TodayService
                 AND COALESCE(a.last_seen_at, a.started_at) <= ?
               ORDER BY COALESCE(a.last_seen_at, a.started_at) ASC, a.id ASC"
         );
-        $stmt->execute([$teacherId, $now, $now, $now, $cutoffUtc]);
+        $stmt->execute($isAdmin ? [$now, $now, $now, $cutoffUtc] : [$teacherId, $now, $now, $now, $cutoffUtc]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -229,8 +235,9 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryNeedsGrading(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryNeedsGrading(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = $pdo->prepare(
             "SELECT q.id AS quiz_id, q.title,
                     COUNT(r.id) AS pending_count,
@@ -240,7 +247,7 @@ final class TodayService
                JOIN quiz_questions qq ON qq.id = r.quiz_question_id
                JOIN quizzes q ON q.id = a.quiz_id
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
                 AND a.status IN ('submitted', 'graded')
@@ -251,7 +258,7 @@ final class TodayService
               HAVING COUNT(r.id) > 0
               ORDER BY oldest_submitted_at ASC, q.id ASC"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -294,8 +301,9 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryReadyToRelease(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryReadyToRelease(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = $pdo->prepare(
             "SELECT q.id AS quiz_id, q.title, q.closes_at, q.updated_at,
                     SUM(CASE WHEN a.status IN ('submitted', 'graded') THEN 1 ELSE 0 END) AS completed_count,
@@ -305,7 +313,7 @@ final class TodayService
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
                JOIN quiz_attempts a ON a.quiz_id = q.id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
               GROUP BY q.id, q.title, q.closes_at, q.updated_at
@@ -316,7 +324,7 @@ final class TodayService
                       OR SUM(CASE WHEN a.status = 'graded' AND (a.review_released_at IS NULL OR a.review_released_at > ?) THEN 1 ELSE 0 END) > 0)
               ORDER BY COALESCE(q.closes_at, q.updated_at) ASC, q.id ASC"
         );
-        $stmt->execute([$now, $now, $teacherId, $now, $now]);
+        $stmt->execute($isAdmin ? [$now, $now, $now, $now] : [$now, $now, $teacherId, $now, $now]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -356,22 +364,23 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryOpensSoon(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryOpensSoon(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
         $cutoffUtc = gmdate('Y-m-d H:i:s', $nowTs + self::OPENS_SOON_SECONDS);
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
 
         $stmt = $pdo->prepare(
             "SELECT q.id AS quiz_id, q.title, q.opens_at
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
                 AND q.opens_at > ?
                 AND q.opens_at <= ?
               ORDER BY q.opens_at ASC, q.id ASC"
         );
-        $stmt->execute([$teacherId, $now, $cutoffUtc]);
+        $stmt->execute($isAdmin ? [$now, $cutoffUtc] : [$teacherId, $now, $cutoffUtc]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -405,19 +414,20 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryIncompleteDrafts(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryIncompleteDrafts(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = $pdo->prepare(
             "SELECT q.id AS quiz_id, q.title, q.class_id, q.opens_at, q.closes_at, q.duration_min, q.updated_at,
                     c.name AS class_name, c.course_code, c.section
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'draft'
               ORDER BY q.updated_at DESC, q.id ASC"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         $rows = $stmt->fetchAll();
 
         $out = [];
@@ -533,32 +543,36 @@ final class TodayService
      *
      * @return array{classes_count: int, students_count: int, active_quizzes_count: int}
      */
-    private static function querySummaryCounts(PDO $pdo, int $teacherId): array
+    private static function querySummaryCounts(PDO $pdo, int $teacherId, bool $isAdmin = false): array
     {
-        $cStmt = $pdo->prepare('SELECT COUNT(*) FROM classes WHERE teacher_id = ? AND archived_at IS NULL');
-        $cStmt->execute([$teacherId]);
+        $whereOwnerC = $isAdmin ? '1 = 1' : 'teacher_id = ?';
+        $whereOwnerJoin = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
+        $args = $isAdmin ? [] : [$teacherId];
+
+        $cStmt = $pdo->prepare("SELECT COUNT(*) FROM classes WHERE {$whereOwnerC} AND archived_at IS NULL");
+        $cStmt->execute($args);
         $classesCount = (int) $cStmt->fetchColumn();
 
         $sStmt = $pdo->prepare(
-            'SELECT COUNT(*)
+            "SELECT COUNT(*)
                FROM class_memberships m
                JOIN classes c ON c.id = m.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwnerJoin}
                 AND c.archived_at IS NULL
-                AND m.removed_at IS NULL'
+                AND m.removed_at IS NULL"
         );
-        $sStmt->execute([$teacherId]);
+        $sStmt->execute($args);
         $studentsCount = (int) $sStmt->fetchColumn();
 
         $qStmt = $pdo->prepare(
             "SELECT COUNT(*)
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwnerJoin}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'"
         );
-        $qStmt->execute([$teacherId]);
+        $qStmt->execute($args);
         $activeQuizzesCount = (int) $qStmt->fetchColumn();
 
         return [
@@ -573,8 +587,9 @@ final class TodayService
      *
      * @return list<array<string, mixed>>
      */
-    private static function queryThisWeekQuizzes(PDO $pdo, int $teacherId, string $now, int $nowTs): array
+    private static function queryThisWeekQuizzes(PDO $pdo, int $teacherId, string $now, int $nowTs, bool $isAdmin = false): array
     {
+        $whereOwner = $isAdmin ? '1 = 1' : 'c.teacher_id = ?';
         $stmt = $pdo->prepare(
             "SELECT q.id, q.title, q.class_id, q.status, q.opens_at, q.closes_at,
                     c.name AS class_name, c.course_code, c.section,
@@ -591,13 +606,13 @@ final class TodayService
                         AND TRIM(COALESCE(r.answer_text, '')) <> '') AS pending_written_count
                FROM quizzes q
                JOIN classes c ON c.id = q.class_id
-              WHERE c.teacher_id = ?
+              WHERE {$whereOwner}
                 AND c.archived_at IS NULL
                 AND q.status = 'published'
               ORDER BY q.closes_at DESC, q.id DESC
               LIMIT 6"
         );
-        $stmt->execute([$teacherId]);
+        $stmt->execute($isAdmin ? [] : [$teacherId]);
         $rows = $stmt->fetchAll();
 
         $out = [];

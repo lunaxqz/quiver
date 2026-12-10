@@ -17,6 +17,7 @@ final class RateLimiter
     public const MAX_PAIR = 5;
     public const MAX_IDENTIFIER = 20;
     public const MAX_IP = 50;
+    public const MAX_REGISTER_IP = 30;
 
     /** Make a username comparable: lower case, trimmed, at most 100 characters. */
     public static function key(string $identifier): string
@@ -68,5 +69,33 @@ final class RateLimiter
     {
         db()->prepare('DELETE FROM login_attempts WHERE kind = ? AND identifier = ?')
             ->execute([$kind, self::key($identifier)]);
+    }
+
+    /** Caps self-registration bursts per IP (generous enough for a school computer lab, blocks automated account floods). */
+    public static function isRegistrationBlocked(string $ip): bool
+    {
+        $since = gmdate('Y-m-d H:i:s', time() - self::WINDOW_SECONDS);
+        $stmt = db()->prepare(
+            "SELECT COUNT(*) FROM login_attempts
+              WHERE ip = ? AND created_at >= ?
+                AND (kind = 'register' OR (kind = 'login' AND identifier LIKE 'reg:%'))"
+        );
+        $stmt->execute([$ip, $since]);
+        return (int) $stmt->fetchColumn() >= self::MAX_REGISTER_IP;
+    }
+
+    public static function recordRegistration(string $username, string $ip, bool $succeeded): void
+    {
+        $now = utc_now();
+        $id  = 'reg:' . self::key($username);
+        try {
+            db()->prepare(
+                "INSERT INTO login_attempts (kind, identifier, ip, succeeded, created_at) VALUES ('register', ?, ?, ?, ?)"
+            )->execute([$id, $ip, $succeeded ? 1 : 0, $now]);
+        } catch (PDOException) {
+            db()->prepare(
+                "INSERT INTO login_attempts (kind, identifier, ip, succeeded, created_at) VALUES ('login', ?, ?, ?, ?)"
+            )->execute([$id, $ip, $succeeded ? 1 : 0, $now]);
+        }
     }
 }

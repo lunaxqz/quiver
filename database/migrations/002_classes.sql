@@ -5,7 +5,7 @@ CREATE TABLE classes (
   name         VARCHAR(120) NOT NULL,
   subject      VARCHAR(120) NULL,
   section      VARCHAR(60)  NULL,
-  school_year  VARCHAR(20)  NOT NULL,
+  school_year  VARCHAR(60)  NOT NULL,
   join_code    VARCHAR(8)   NOT NULL,
   code_enabled TINYINT(1)   NOT NULL DEFAULT 1,
   created_at   DATETIME NOT NULL,

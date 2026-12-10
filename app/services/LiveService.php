@@ -213,8 +213,7 @@ final class LiveService
 
                 $deadlineUtc = (string) $att['deadline_at'];
                 $deadTs      = strtotime($deadlineUtc . ' UTC') ?: $nowTs;
-                $effDeadline = $closesTs > 0 ? min($deadTs, $closesTs) : $deadTs;
-                $timeLeftSec = max(0, $effDeadline - $nowTs);
+                $timeLeftSec = max(0, $deadTs - $nowTs);
 
                 $deadlineManila = to_manila($deadlineUtc, 'H:i:s');
                 $lastSeenManila = to_manila($seenStr, 'H:i:s');
@@ -470,22 +469,12 @@ final class LiveService
             $baseTs = max($nowTs, $currentDeadlineTs);
             $targetDeadlineTs = $baseTs + ($minutes * 60);
 
-            // Cap at quiz close time if defined
-            $capped = false;
+            // Individual teacher extensions may intentionally extend past the class quiz close time
+            $extendsPastClose = false;
             if (!empty($row['closes_at'])) {
                 $quizCloseTs = strtotime((string) $row['closes_at'] . ' UTC') ?: 0;
-                if ($quizCloseTs > 0) {
-                    if ($currentDeadlineTs >= $quizCloseTs && $nowTs >= $quizCloseTs) {
-                        $pdo->rollBack();
-                        return [
-                            'result'  => 'capped_at_close',
-                            'message' => 'Attempt deadline cannot be extended: quiz close time (' . to_manila((string) $row['closes_at'], 'H:i') . ') has already passed.',
-                        ];
-                    }
-                    if ($targetDeadlineTs > $quizCloseTs) {
-                        $targetDeadlineTs = $quizCloseTs;
-                        $capped = true;
-                    }
+                if ($quizCloseTs > 0 && $targetDeadlineTs > $quizCloseTs) {
+                    $extendsPastClose = true;
                 }
             }
 
@@ -499,9 +488,9 @@ final class LiveService
 
             // Append audit record into attempt_events
             $eventNote = $cleanNote;
-            if ($capped) {
-                $capMsg = '(Capped at quiz close)';
-                $eventNote = $eventNote !== null && $eventNote !== '' ? ($eventNote . ' ' . $capMsg) : $capMsg;
+            if ($extendsPastClose) {
+                $pastMsg = '(Extends past quiz close)';
+                $eventNote = $eventNote !== null && $eventNote !== '' ? ($eventNote . ' ' . $pastMsg) : $pastMsg;
             }
 
             $evtStmt = $pdo->prepare(
@@ -520,8 +509,8 @@ final class LiveService
             $pdo->commit();
 
             $newDeadlineManila = to_manila($newDeadlineUtc, 'H:i:s');
-            $msg = $capped
-                ? 'Deadline extended to quiz close at ' . $newDeadlineManila . ' Manila time.'
+            $msg = $extendsPastClose
+                ? 'Added ' . $actualMinutes . ' minute' . ($actualMinutes === 1 ? '' : 's') . ' (extended past class close to ' . $newDeadlineManila . ' Manila time).'
                 : 'Added ' . $actualMinutes . ' minute' . ($actualMinutes === 1 ? '' : 's') . ' (new deadline: ' . $newDeadlineManila . ').';
 
             return [
@@ -530,7 +519,8 @@ final class LiveService
                 'old_deadline_at'     => $currentDeadlineUtc,
                 'new_deadline_at'     => $newDeadlineUtc,
                 'new_deadline_manila' => $newDeadlineManila,
-                'capped'              => $capped,
+                'capped'              => false,
+                'extends_past_close'  => $extendsPastClose,
                 'minutes_added'       => $actualMinutes,
                 'message'             => $msg,
             ];

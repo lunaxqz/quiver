@@ -22,10 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     json_out(['error' => 'Method not allowed'], 405);
 }
 
-$user = current_user();
-if ($user === null || ($user['role'] ?? '') !== 'student') {
-    json_out(['error' => 'Not signed in'], 401);
-}
+$user = require_api_role('student');
 
 $rawBody = file_get_contents('php://input');
 $jsonBody = [];

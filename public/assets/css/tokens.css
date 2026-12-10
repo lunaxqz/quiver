@@ -1,5 +1,5 @@
 /* ==========================================================================
-   QUIVER Design Tokens — Claymorphic Warm Taupe System (Light + Dark)
+   QUIVER Design Tokens — Editorial Academic & Precision Workspace (Light + Dark)
    ========================================================================== */
 
 @font-face {
@@ -33,316 +33,424 @@
 
 :root,
 html[data-theme='light'] {
-  /* Base & Surfaces: Light neutral base #eef2f6, warm clay card #f6f4f0 */
-  --paper: #eef2f6;
-  --surface: #f6f4f0;
-  --surface-hi: #fcfbf9;
-  --well: #e9e6e0;
-  --well-hover: #e2ded6;
+  /* Surfaces: Warm archival paper + crisp white panels */
+  --paper: #FAF9F6;
+  --paper-warm: #F3F1EC;
+  --surface: #FFFFFF;
+  --surface-hi: #FCFBF9;
+  --well: #F4F2ED;
+  --well-hover: #ECE9E2;
 
-  /* Warm dark brown ink — never pure black */
-  --ink: #3b342e;
-  --ink-2: #685d53;
-  --ink-3: #85786d;
-  --line: rgba(120, 105, 90, 0.16);
+  /* Editorial Ink Hierarchy — never harsh pure #000 */
+  --ink: #1B1A17;
+  --ink-2: #57534E;
+  --ink-3: #78716C;
+  --ink-4: #A8A29E;
 
-  /* Luxury Warm Taupe Accent (#8a6a4f) */
-  --accent: #8a6a4f;
-  --accent-deep: #73563e;
-  --accent-soft: #efe6dc;
-  --accent-border: rgba(138, 106, 79, 0.28);
-  --accent-ink: #fdfbf9;
+  /* Crisp 1px Structural Hairlines */
+  --line: #E5E2DC;
+  --line-light: #EFECE6;
+  --line-strong: #D4CFC7;
 
-  /* Semantic foreground colours */
-  --neutral: #5e564f;
-  --active: #1e4f8a;
-  --attention: #8a4d0e;
-  --complete: #1d633d;
-  --problem: #922724;
+  /* Monochrome Action Accent ("Color Means State") */
+  --accent: #181816;
+  --accent-deep: #2C2B28;
+  --accent-soft: rgba(27, 26, 23, 0.05);
+  --accent-border: #D4CFC7;
+  --accent-ink: #FAF9F6;
 
-  /* Soft Pastel Status Tokens (Blue=open, Amber=in progress, Green=done, Grey=not yet, Red=problem) */
-  --st-open-bg: #dcebfb;  --st-open-ink: #1e4f8a;  --st-open-bd: #b6d5f7;
-  --st-prog-bg: #fcecd2;  --st-prog-ink: #8a4d0e;  --st-prog-bd: #f5d29d;
-  --st-done-bg: #dcf2e4;  --st-done-ink: #1d633d;  --st-done-bd: #b3e2c5;
-  --st-wait-bg: #e7e5e0;  --st-wait-ink: #5c544d;  --st-wait-bd: #d3cfc7;
-  --st-prob-bg: #fadede;  --st-prob-ink: #922724;  --st-prob-bd: #f3babc;
+  /* Inverted Urgent Hero Surface (Teacher Overview & Live View) */
+  --hero-bg: #181816;
+  --hero-ink: #FAF9F6;
+  --hero-muted: #A39E93;
+  --hero-line: rgba(255, 255, 255, 0.12);
+  --hero-btn-bg: #FAF9F6;
+  --hero-btn-ink: #181816;
 
-  /* Claymorphic Shadows: Raised Cards, Raised Inner Bumps, Buttons & Inset Wells */
-  --clay-card:
-    10px 10px 22px rgba(120, 105, 90, 0.16),
-    -8px -8px 18px rgba(255, 255, 255, 0.85),
-    inset 3px 3px 6px rgba(255, 255, 255, 0.85),
-    inset -4px -4px 8px rgba(130, 115, 100, 0.14);
+  /* Semantic State Foregrounds */
+  --neutral: #78716C;
+  --active: #1D4ED8;
+  --attention: #B45309;
+  --complete: #15803D;
+  --problem: #B91C1C;
 
-  --clay-bump:
-    8px 10px 20px rgba(115, 98, 80, 0.18),
-    -6px -6px 14px rgba(255, 255, 255, 0.94),
-    inset 3px 3px 6px rgba(255, 255, 255, 0.96),
-    inset -4px -4px 8px rgba(130, 112, 95, 0.15);
+  /* Subtle Semantic Surface Tints */
+  --st-open-bg: rgba(29, 78, 216, 0.08);   --st-open-ink: #1D4ED8;  --st-open-bd: rgba(29, 78, 216, 0.28);
+  --st-prog-bg: rgba(180, 83, 9, 0.08);    --st-prog-ink: #B45309;  --st-prog-bd: rgba(180, 83, 9, 0.30);
+  --st-done-bg: rgba(21, 128, 61, 0.08);   --st-done-ink: #15803D;  --st-done-bd: rgba(21, 128, 61, 0.28);
+  --st-wait-bg: rgba(120, 113, 108, 0.08); --st-wait-ink: #57534E;  --st-wait-bd: rgba(120, 113, 108, 0.28);
+  --st-prob-bg: rgba(185, 28, 28, 0.08);   --st-prob-ink: #B91C1C;  --st-prob-bd: rgba(185, 28, 28, 0.28);
 
-  --clay-btn:
-    6px 6px 14px rgba(120, 105, 90, 0.17),
-    -5px -5px 12px rgba(255, 255, 255, 0.88),
-    inset 2px 2px 4px rgba(255, 255, 255, 0.90),
-    inset -3px -3px 6px rgba(130, 115, 100, 0.13);
+  /* Calibrated Micro-Shadows (No Claymorphism) */
+  --shadow-xs: 0 1px 1px rgba(27, 26, 23, 0.03);
+  --shadow-sm: 0 1px 2px rgba(27, 26, 23, 0.04);
+  --shadow-md: 0 6px 18px rgba(27, 26, 23, 0.07), 0 1px 2px rgba(27, 26, 23, 0.04);
+  --shadow-lg: 0 18px 42px rgba(27, 26, 23, 0.14), 0 2px 6px rgba(27, 26, 23, 0.06);
 
-  --clay-primary:
-    8px 8px 18px rgba(115, 86, 62, 0.28),
-    -4px -4px 12px rgba(255, 255, 255, 0.76),
-    inset 2px 2px 5px rgba(255, 255, 255, 0.35),
-    inset -3px -3px 7px rgba(65, 45, 30, 0.28);
+  /* Legacy Shadow Aliases Neutralized */
+  --clay-card: var(--shadow-sm);
+  --clay-bump: none;
+  --clay-btn: none;
+  --clay-primary: none;
+  --clay-press: none;
+  --clay-well: none;
 
-  --clay-press:
-    inset 4px 4px 9px rgba(110, 95, 80, 0.24),
-    inset -3px -3px 7px rgba(255, 255, 255, 0.82);
+  /* Typography, Spacing & Precision Geometry */
+  --font-ui: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-read: 'Source Serif 4', Georgia, Cambria, serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  --clay-well:
-    inset 4px 4px 9px rgba(125, 110, 95, 0.16),
-    inset -4px -4px 9px rgba(255, 255, 255, 0.82);
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
 
-  /* Typography, Spacing & Extra-Rounded Clay Shapes */
-  --font-ui: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-read: 'Plus Jakarta Sans', 'Source Serif 4', system-ui, sans-serif;
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 40px;
-  --r-control: 999px;
-  --r-input: 18px;
-  --r-row: 20px;
-  --r-surface: 26px;
-  --r-card-lg: 30px;
-  --t-sm: 13.5px;
-  --t-base: 15px;
-  --t-lg: 19px;
+  --r-control: 7px;
+  --r-input: 8px;
+  --r-row: 8px;
+  --r-surface: 12px;
+  --r-card-lg: 12px;
+
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-base: 14.5px;
+  --t-lg: 18px;
   --t-xl: 28px;
 }
 
 html[data-theme='dark'] {
-  --paper: #1e1c1a;
-  --surface: #2b2724;
-  --surface-hi: #36312d;
-  --well: #211e1b;
-  --well-hover: #26221f;
+  /* Surfaces: Linear-style Obsidian & Tonal Stratification */
+  --paper: #0C0C0B;
+  --paper-warm: #141412;
+  --surface: #141413;
+  --surface-hi: #1C1C1A;
+  --well: #1A1A18;
+  --well-hover: #22221F;
 
-  --ink: #f3ede6;
-  --ink-2: #cbbeb2;
-  --ink-3: #9e9185;
-  --line: rgba(255, 245, 235, 0.10);
+  /* Crisp Muted Hierarchies */
+  --ink: #EDEDEC;
+  --ink-2: #A6A39D;
+  --ink-3: #73706A;
+  --ink-4: #524F4A;
 
-  --accent: #b88f6c;
-  --accent-deep: #cda582;
-  --accent-soft: #3a3129;
-  --accent-border: rgba(184, 143, 108, 0.34);
-  --accent-ink: #1e1915;
+  /* Low-Alpha 1px Surgical Borders */
+  --line: rgba(255, 255, 255, 0.085);
+  --line-light: rgba(255, 255, 255, 0.055);
+  --line-strong: rgba(255, 255, 255, 0.145);
 
-  --neutral: #cfc7be;
-  --active: #abd2fa;
-  --attention: #fbd397;
-  --complete: #a8e8c3;
-  --problem: #f9b8ba;
+  /* High-Contrast Monochrome CTA */
+  --accent: #EDEDEC;
+  --accent-deep: #FFFFFF;
+  --accent-soft: rgba(255, 255, 255, 0.06);
+  --accent-border: rgba(255, 255, 255, 0.18);
+  --accent-ink: #111110;
 
-  --st-open-bg: #1e334a;  --st-open-ink: #abd2fa;  --st-open-bd: #2e4f73;
-  --st-prog-bg: #423018;  --st-prog-ink: #fbd397;  --st-prog-bd: #694b22;
-  --st-done-bg: #1b3a2a;  --st-done-ink: #a8e8c3;  --st-done-bd: #2a5c42;
-  --st-wait-bg: #332f2c;  --st-wait-ink: #cfc7be;  --st-wait-bd: #4a443f;
-  --st-prob-bg: #472122;  --st-prob-ink: #f9b8ba;  --st-prob-bd: #6e3234;
+  /* Elevated Obsidian Hero in Dark Mode */
+  --hero-bg: #1B1A17;
+  --hero-ink: #FAF9F6;
+  --hero-muted: #A6A39D;
+  --hero-line: rgba(255, 255, 255, 0.11);
+  --hero-btn-bg: #EDEDEC;
+  --hero-btn-ink: #111110;
 
-  --clay-card:
-    10px 10px 24px rgba(10, 8, 7, 0.55),
-    -6px -6px 16px rgba(68, 61, 55, 0.25),
-    inset 2px 2px 5px rgba(255, 248, 240, 0.07),
-    inset -4px -4px 9px rgba(10, 8, 7, 0.42);
+  /* Semantic State Foregrounds (Calibrated for Dark Canvas) */
+  --neutral: #9C9890;
+  --active: #60A5FA;
+  --attention: #F59E0B;
+  --complete: #34D399;
+  --problem: #F87171;
 
-  --clay-bump:
-    8px 10px 20px rgba(8, 6, 5, 0.62),
-    -5px -5px 12px rgba(84, 75, 67, 0.28),
-    inset 2px 2px 5px rgba(255, 248, 240, 0.12),
-    inset -3px -3px 8px rgba(10, 8, 7, 0.45);
+  --st-open-bg: rgba(96, 165, 250, 0.12);  --st-open-ink: #93C5FD;  --st-open-bd: rgba(96, 165, 250, 0.30);
+  --st-prog-bg: rgba(245, 158, 11, 0.12);  --st-prog-ink: #FCD34D;  --st-prog-bd: rgba(245, 158, 11, 0.32);
+  --st-done-bg: rgba(52, 211, 153, 0.12);  --st-done-ink: #6EE7B7;  --st-done-bd: rgba(52, 211, 153, 0.30);
+  --st-wait-bg: rgba(166, 163, 157, 0.10); --st-wait-ink: #A6A39D;  --st-wait-bd: rgba(166, 163, 157, 0.24);
+  --st-prob-bg: rgba(248, 113, 113, 0.12); --st-prob-ink: #FCA5A5;  --st-prob-bd: rgba(248, 113, 113, 0.32);
 
-  --clay-btn:
-    5px 5px 12px rgba(10, 8, 7, 0.50),
-    -4px -4px 10px rgba(68, 61, 55, 0.22),
-    inset 2px 2px 4px rgba(255, 248, 240, 0.09),
-    inset -3px -3px 6px rgba(10, 8, 7, 0.40);
-
-  --clay-primary:
-    7px 7px 18px rgba(10, 8, 7, 0.55),
-    -4px -4px 12px rgba(80, 68, 58, 0.24),
-    inset 2px 2px 5px rgba(255, 255, 255, 0.28),
-    inset -3px -3px 7px rgba(55, 38, 24, 0.38);
-
-  --clay-press:
-    inset 4px 4px 9px rgba(8, 7, 6, 0.65),
-    inset -3px -3px 7px rgba(70, 62, 55, 0.22);
-
-  --clay-well:
-    inset 4px 4px 10px rgba(10, 8, 7, 0.60),
-    inset -3px -3px 8px rgba(65, 58, 52, 0.20);
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.68);
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  font: 500 var(--t-base)/1.55 var(--font-ui);
+  font: 400 var(--t-base)/1.5 var(--font-ui);
   background: var(--paper);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  transition: background-color 0.28s ease, color 0.28s ease;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 h1, h2, h3, h4 {
   margin: 0;
-  font-family: var(--font-ui);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
+  font-family: var(--font-read);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.22;
   color: var(--ink);
 }
-h1 { font-size: var(--t-xl); font-weight: 800; }
-h2 { font-size: var(--t-lg); font-weight: 700; }
+h1 { font-size: var(--t-xl); }
+h2 { font-size: 20px; }
+h3 { font-family: var(--font-ui); font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 p  { margin: 0 0 var(--s3); }
 a  { color: var(--ink); }
 
+code, kbd, samp {
+  font-family: var(--font-mono);
+}
+
 :focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--active);
+  outline-offset: 2px;
 }
 
 /* ==========================================================================
-   STATUS PILL (.mark) — Always Icon + Word + Soft Pastel Colour
+   ARCHITECTURAL STATUS MARK (.mark) — Geometric Ring + Glyph + Crisp Label
    ========================================================================== */
 .mark {
   --st-bg: var(--st-wait-bg);
-  --st-fg: var(--st-wait-ink);
+  --st-fg: var(--neutral);
   --st-bd: var(--st-wait-bd);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--st-bg);
-  color: var(--st-fg);
-  border: 1px solid var(--st-bd);
-  font-size: 12.5px;
-  font-weight: 700;
-  line-height: 1.25;
+  gap: 8px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink);
   white-space: nowrap;
   vertical-align: middle;
 }
 .mark:has(.mark__label:empty) {
-  padding: 6px;
+  gap: 0;
 }
 .mark__ring {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
+  border: 1.5px solid var(--st-fg);
+  background: var(--st-bg);
   display: inline-grid;
   place-items: center;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 10px;
+  font-weight: 700;
   line-height: 1;
   color: var(--st-fg);
   flex-shrink: 0;
 }
-.mark__ring::after { content: '○'; }
-.mark__label { color: var(--st-fg); font-weight: 700; }
-
-[data-state='neutral'],
-[data-state='scheduled'] {
-  --st-bg: var(--st-wait-bg);
-  --st-fg: var(--st-wait-ink);
-  --st-bd: var(--st-wait-bd);
+.mark__ring::after { content: ''; }
+.mark__label {
+  color: var(--ink);
+  font-weight: 500;
 }
-[data-state='scheduled'] .mark__ring::after { content: '○'; }
-[data-state='neutral']   .mark__ring::after { content: '○'; }
+
+[data-state='neutral'] {
+  --st-bg: transparent;
+  --st-fg: var(--neutral);
+}
+[data-state='neutral'] .mark__ring::after {
+  content: '';
+  width: 4px;
+  height: 1.5px;
+  background: var(--st-fg);
+}
+
+[data-state='scheduled'] {
+  --st-bg: transparent;
+  --st-fg: var(--neutral);
+}
+[data-state='scheduled'] .mark__ring {
+  border-style: dashed;
+}
+[data-state='scheduled'] .mark__ring::after {
+  content: '';
+  width: 4px;
+  height: 1.5px;
+  background: var(--st-fg);
+}
 
 [data-state='active'] {
   --st-bg: var(--st-open-bg);
-  --st-fg: var(--st-open-ink);
-  --st-bd: var(--st-open-bd);
+  --st-fg: var(--active);
 }
-[data-state='active'] .mark__ring::after { content: '●'; }
+[data-state='active'] .mark__ring::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-fg);
+}
 
 [data-state='attention'] {
   --st-bg: var(--st-prog-bg);
-  --st-fg: var(--st-prog-ink);
-  --st-bd: var(--st-prog-bd);
+  --st-fg: var(--attention);
 }
 [data-state='attention'] .mark__ring {
-  animation: qGentlePulse 2.2s ease-in-out infinite;
+  border-width: 3px;
+  border-style: double;
 }
-[data-state='attention'] .mark__ring::after { content: '◔'; font-size: 13px; }
+[data-state='attention'] .mark__ring::after {
+  content: '!';
+  font-size: 10px;
+  font-weight: 800;
+}
 
 [data-state='complete'] {
   --st-bg: var(--st-done-bg);
-  --st-fg: var(--st-done-ink);
-  --st-bd: var(--st-done-bd);
+  --st-fg: var(--complete);
 }
-[data-state='complete'] .mark__ring::after { content: '✓'; }
+[data-state='complete'] .mark__ring::after {
+  content: '✓';
+  font-size: 10.5px;
+  font-weight: 800;
+}
 
 [data-state='problem'] {
   --st-bg: var(--st-prob-bg);
-  --st-fg: var(--st-prob-ink);
-  --st-bd: var(--st-prob-bd);
+  --st-fg: var(--problem);
 }
-[data-state='problem'] .mark__ring::after { content: '!'; font-weight: 800; }
+[data-state='problem'] .mark__ring::after {
+  content: '×';
+  font-size: 12px;
+  font-weight: 700;
+}
 
-/* Small Status Legend wherever states are introduced */
+/* Compact inline status legend (if used on status sheet / docs) */
 .status-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
-  padding: 11px 16px;
-  border-radius: 18px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  font-size: 12.5px;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 12px;
   color: var(--ink-2);
   margin-bottom: var(--s4);
 }
 .status-legend__title {
-  font-weight: 700;
-  color: var(--ink);
-  margin-right: 4px;
-}
-.status-legend .mark {
-  padding: 4px 10px;
-  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 11px;
 }
 
 /* ==========================================================================
-   SMOOTH KEYFRAMES & REDUCED / FOCUS-CALM MOTION GUARDS
-   IMPORTANT: End at transform: none; filter: none; so fixed modals are never trapped!
+   INSTRUMENT MICRO-MOTION PRIMITIVES (Zero Entrance Motion)
+   1. Split-digit tabular odometer (.digit-slot / .digit-track)
+   2. Tactile switch detent + SVG stroke-draw copy receipt (.copy-check-path)
+   3. Shared magnetic reticle (.ui-reticle) + 1px perimeter trace (.panel-trace-rect)
+   IMPORTANT: End transforms at none where applicable so fixed modals are never trapped.
    ========================================================================== */
-@keyframes qGentlePulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50%      { transform: scale(1.22); opacity: 0.68; }
+
+/* 1. Split-Digit Tabular Odometer */
+.digit-slot {
+  display: inline-block;
+  height: 1.08em;
+  line-height: 1.08em;
+  overflow: hidden;
+  vertical-align: bottom;
+  font-variant-numeric: tabular-nums;
+}
+.digit-track {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(0);
+}
+.digit-track > span {
+  display: block;
+  height: 1.08em;
+  line-height: 1.08em;
+}
+.digit-track.is-rolling {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateY(-50%);
 }
 
-@keyframes qFrameIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-    filter: blur(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-    filter: none;
-  }
+/* 2. Inline SVG Stroke-Draw Copy Receipt */
+.copy-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.copy-check-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.copy-check-path.is-drawn {
+  transition: stroke-dashoffset 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  stroke-dashoffset: 0;
+}
+.copy-check-path.is-instant {
+  transition: none;
+  stroke-dashoffset: 0;
 }
 
-@keyframes qStaggerIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: none; }
+/* 3. Shared Magnetic Hover Reticle */
+.ui-reticle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  border-radius: var(--r-control);
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+}
+.ui-reticle.is-visible {
+  opacity: 1;
+}
+.ui-reticle.can-glide {
+  transition: transform 135ms cubic-bezier(0.16, 1, 0.3, 1),
+              height 135ms cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 90ms linear;
 }
 
-/* Focus-critical screen (timed quiz attempt): keep motion minimal and calm */
+/* 4. 1px Target Perimeter Border Trace */
+.panel-trace-svg {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+.panel-trace-rect {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+}
+@keyframes qBorderTrace {
+  0%   { stroke-dashoffset: 100; opacity: 1; }
+  75%  { stroke-dashoffset: 0;   opacity: 1; }
+  100% { stroke-dashoffset: 0;   opacity: 0; }
+}
+.panel-trace-rect.is-tracing {
+  animation: qBorderTrace 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Focus-Calm Exam Mode (/student/attempt.php) & Reduced Motion Guards */
 body.calm-focus *,
 body.calm-focus *::before,
 body.calm-focus *::after {
   animation: none !important;
   transform: none !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

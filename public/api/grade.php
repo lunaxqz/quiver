@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Teacher grading API endpoint (Day 15).
+ * Teacher & Administrator grading API endpoint (Day 15).
  *
  * Accepts POST (JSON body or form fields):
  *   - action: 'grade' | 'undo' (defaults to 'grade')
@@ -14,8 +14,8 @@ declare(strict_types=1);
  *   - _csrf: string (or X-CSRF-Token header)
  *
  * Enforces:
- *   - Teacher authentication & CSRF verification
- *   - Class/quiz ownership check (returns 404 if not owned by this teacher)
+ *   - Teacher or Administrator authentication & CSRF verification
+ *   - Class/quiz ownership check for teachers (returns 404 if not owned by this teacher)
  *   - Points range check (0..max_points)
  *   - Append-only `grade_events` audit log (including undo as a new event)
  *   - Automatic recomputation of `quiz_attempts.score` and `status`
@@ -28,10 +28,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     json_out(['error' => 'Method not allowed'], 405);
 }
 
-$user = current_user();
-if ($user === null || ($user['role'] ?? '') !== 'teacher') {
-    json_out(['error' => 'Not signed in'], 401);
-}
+$user = require_api_role('teacher', 'admin');
 
 $rawBody = file_get_contents('php://input');
 $jsonBody = [];
@@ -50,6 +47,7 @@ if (!is_string($sentCsrf) || !hash_equals(csrf_token(), $sentCsrf)) {
 }
 
 $teacherId  = (int) $user['id'];
+$isAdmin    = ($user['role'] ?? '') === 'admin';
 $action     = (string) ($_POST['action'] ?? ($jsonBody['action'] ?? 'grade'));
 $responseId = (int) ($_POST['response_id'] ?? ($jsonBody['response_id'] ?? 0));
 
@@ -60,19 +58,27 @@ if ($responseId <= 0) {
 if ($action === 'undo') {
     $hasRestorePoints = array_key_exists('restore_points', $_POST) || array_key_exists('restore_points', $jsonBody);
     $rawRestorePts = $_POST['restore_points'] ?? ($jsonBody['restore_points'] ?? null);
-    $restorePts = ($rawRestorePts !== null && $rawRestorePts !== '' && is_numeric($rawRestorePts))
-        ? (float) $rawRestorePts
-        : null;
+    if ($hasRestorePoints && $rawRestorePts !== null && $rawRestorePts !== '') {
+        if (!is_numeric($rawRestorePts) || !is_finite((float) $rawRestorePts)) {
+            json_out(['ok' => false, 'error' => 'Invalid restore points value.'], 422);
+        }
+        $restorePts = (float) $rawRestorePts;
+    } else {
+        $restorePts = null;
+    }
 
     $rawRestoreFb = $_POST['restore_feedback'] ?? ($jsonBody['restore_feedback'] ?? null);
     $restoreFb = is_string($rawRestoreFb) ? $rawRestoreFb : null;
 
     $res = $hasRestorePoints
-        ? GradingService::undoResponse($responseId, $teacherId, $restorePts, $restoreFb)
-        : GradingService::undoResponse($responseId, $teacherId);
+        ? GradingService::undoResponse($responseId, $teacherId, $restorePts, $restoreFb, null, $isAdmin)
+        : GradingService::undoResponse($responseId, $teacherId, false, null, null, $isAdmin);
 
     if ($res['result'] === 'not_found') {
         json_out(['error' => 'Not found'], 404);
+    }
+    if ($res['result'] === 'invalid_points') {
+        json_out(['ok' => false, 'error' => $res['error'] ?? 'Invalid restore points value.'], 422);
     }
 
     $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
@@ -111,7 +117,7 @@ $points   = (float) $rawPoints;
 $feedback = $_POST['feedback'] ?? ($jsonBody['feedback'] ?? null);
 $feedback = is_string($feedback) ? $feedback : null;
 
-$res = GradingService::gradeResponse($responseId, $teacherId, $points, $feedback);
+$res = GradingService::gradeResponse($responseId, $teacherId, $points, $feedback, null, $isAdmin);
 
 if ($res['result'] === 'not_found') {
     json_out(['error' => 'Not found'], 404);

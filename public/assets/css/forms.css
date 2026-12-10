@@ -1,52 +1,51 @@
 /* ==========================================================================
-   QUIVER Claymorphic Forms, Inset Input Wells, Stepped Wizards & Alerts
+   QUIVER Precision Forms, Inputs, Alerts & Inline Controls
    ========================================================================== */
 
-/* ---- Fields & Inset Clay Wells ---- */
 .field {
-  margin-bottom: 18px;
+  margin-bottom: 15px;
 }
 .field__label {
   display: block;
-  font-size: 13.5px;
-  font-weight: 700;
-  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 6px;
   color: var(--ink);
 }
 .field__opt {
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink-3);
 }
 
 .input {
   width: 100%;
-  height: 48px;
-  padding: 0 16px;
-  font: 500 var(--t-base)/1.4 var(--font-ui);
+  height: 38px;
+  padding: 0 12px;
+  font: 400 13.5px/1.4 var(--font-ui);
   color: var(--ink);
-  background: var(--well);
-  border: 2px solid transparent;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-input);
-  box-shadow: var(--clay-well);
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 .input::placeholder {
-  color: var(--ink-3);
+  color: var(--ink-4);
 }
-.input:hover:not(:disabled) {
-  background: var(--well-hover);
+.input:hover:not(:disabled):not(:focus) {
+  border-color: var(--ink-3);
 }
 .input:focus {
   outline: none;
-  border-color: var(--accent);
-  background: var(--surface-hi);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .input[aria-invalid='true'] {
   border-color: var(--problem);
 }
 textarea.input {
   height: auto;
-  padding: 12px 16px;
+  padding: 10px 12px;
+  line-height: 1.5;
 }
 
 /* ---- Password Show/Hide Wrapper ---- */
@@ -56,162 +55,168 @@ textarea.input {
   align-items: center;
 }
 .pw-wrap .input {
-  padding-right: 78px;
+  padding-right: 64px;
 }
 .pw-toggle {
   position: absolute;
-  right: 8px;
-  border: 0;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font: 700 12px/1 var(--font-ui);
-  background: var(--surface);
+  right: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 9px;
+  font: 500 11.5px/1 var(--font-ui);
+  background: var(--paper);
   color: var(--ink-2);
-  box-shadow: var(--clay-btn);
   cursor: pointer;
 }
 .pw-toggle:hover {
   color: var(--ink);
+  border-color: var(--line-strong);
 }
 
 .field__hint {
-  margin: 7px 0 0;
-  font-size: 13px;
-  color: var(--ink-2);
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.4;
 }
 .field__error {
-  margin: 7px 0 0;
-  font-size: 13px;
+  margin: 5px 0 0;
+  font-size: 12px;
   color: var(--problem);
-  font-weight: 700;
+  font-weight: 500;
 }
 
-/* ---- Live Password / Form Rule Chips ---- */
+/* ---- Live Password Rule Chips (Auth Registration) ---- */
 .pw-rules {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 9px;
+  gap: 6px;
+  margin-top: 7px;
 }
 .pw-chip {
-  font-size: 12px;
-  font-weight: 700;
-  padding: 4px 11px;
-  border-radius: 999px;
-  background: var(--st-wait-bg);
-  color: var(--st-wait-ink);
-  border: 1px solid var(--st-wait-bd);
-  transition: background-color 0.2s ease, color 0.2s ease;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
 }
 .pw-chip.is-met {
   background: var(--st-done-bg);
-  color: var(--st-done-ink);
+  color: var(--complete);
   border-color: var(--st-done-bd);
 }
 
-/* ---- Multi-Step Form Wizard ---- */
+/* ---- Multi-Step Form Support (Student Sign-Up) ---- */
 .step-head {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 .step-head__row {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--s2);
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
 }
 .step-head__meta {
-  color: var(--ink-2);
-  font-weight: 600;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-weight: 500;
 }
-/* Progressive enhancement: visible without JS; stepped when JS adds .js-stepped */
 .js-stepped .form-step {
   display: none;
 }
 .js-stepped .form-step.is-active {
   display: block;
-  animation: qFrameIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .step-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 18px;
 }
 
 /* ---- Notices & Alerts ---- */
 .alert {
-  padding: 16px 20px;
-  border-radius: 22px;
-  margin-bottom: var(--s5);
+  padding: 13px 16px;
+  border-radius: var(--r-row);
+  margin-bottom: var(--s4);
   font-size: var(--t-sm);
-  border: 1.5px solid var(--st-open-bd);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
   background: var(--surface);
-  box-shadow: var(--clay-card);
   color: var(--ink);
 }
 .alert ul {
-  margin: var(--s2) 0 0;
-  padding-left: var(--s5);
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 .alert--error {
   border-color: var(--st-prob-bd);
+  border-left-color: var(--problem);
   background: var(--st-prob-bg);
-  color: var(--st-prob-ink);
+  color: var(--problem);
 }
-.alert--error a {
-  color: var(--st-prob-ink);
-  font-weight: 700;
-}
+.alert--error a,
 .alert--error strong {
-  color: var(--st-prob-ink);
+  color: var(--problem);
+  font-weight: 600;
 }
 .alert--notice {
-  border-color: var(--st-open-bd);
+  border-left-color: var(--complete);
 }
 
 /* ---- Checkbox Row ---- */
 .check {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 9px;
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 450;
+  color: var(--ink-2);
   margin: var(--s3) 0 var(--s4);
   cursor: pointer;
 }
 .check input {
-  width: 20px;
-  height: 20px;
-  margin: 1px 0 0;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
   accent-color: var(--accent);
   flex: none;
   cursor: pointer;
 }
 
-/* ---- Inline Form & Link-like Button ---- */
+/* ---- Inline Form & Link-like Action ---- */
 .inline-form { display: inline; margin: 0; }
 .linklike {
-  font: 600 13px/1.3 var(--font-ui);
+  font: 500 12.5px/1.3 var(--font-ui);
   color: var(--ink-2);
   background: none;
   border: 0;
-  padding: 4px 6px;
-  border-radius: 8px;
+  padding: 2px 4px;
+  border-radius: 4px;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
 }
 .linklike:hover {
   color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.linklike--danger {
+  color: var(--ink-3);
+}
+.linklike--danger:hover {
+  color: var(--problem);
 }
 
 /* ---- Small Utilities ---- */
-.section-title    { margin: var(--s6) 0 var(--s3); }
-.section-title--sm{ margin: var(--s5) 0 var(--s2); }
-.muted-sm { color: var(--ink-2); font-size: var(--t-sm); }
+.section-title     { margin: var(--s6) 0 var(--s3); }
+.section-title--sm { margin: var(--s5) 0 var(--s2); }
+.muted-sm { color: var(--ink-3); font-size: 12px; }
 .reading  { font-family: var(--font-read); font-size: var(--t-lg); }

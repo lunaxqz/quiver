@@ -1,62 +1,76 @@
 /* ==========================================================================
-   QUIVER Student Home & Quiz Screens (Claymorphic + Bold Class Differentiation)
+   QUIVER Student Home, Quiz Start & Receipt Surfaces
    ========================================================================== */
 
-.s-main--quiz { max-width: 780px; }
+.s-main--quiz { max-width: 760px; }
 
-/* ---- Priority "Do This Next" Card on Student Home ---- */
+/* ---- Priority "Up Next" / "In Progress" Banner on Student Home ---- */
 .priority-quiz {
   background: var(--surface);
-  border-radius: var(--r-card-lg);
-  padding: 26px 30px;
-  box-shadow: var(--clay-card);
-  border: 2px solid var(--accent-border);
+  border: 1px solid var(--ink);
+  border-radius: var(--r-surface);
+  padding: 22px 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s5);
+  gap: var(--s4);
   flex-wrap: wrap;
   margin-bottom: var(--s5);
 }
 .priority-quiz--running {
-  border-color: var(--st-prog-bd);
+  background: var(--hero-bg);
+  color: var(--hero-ink);
+  border-color: var(--hero-line);
 }
 .priority-quiz__eyebrow {
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-  margin-bottom: 8px;
+  letter-spacing: 0.07em;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+.priority-quiz--running .priority-quiz__eyebrow {
+  color: #F59E0B;
 }
 .priority-quiz__class-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 13px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--ink);
-  font-size: 13.5px;
-  font-weight: 800;
-  margin-bottom: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+}
+.priority-quiz--running .priority-quiz__class-pill {
+  color: var(--hero-muted);
 }
 .priority-quiz__head {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .priority-quiz__head h2 {
+  font-family: var(--font-read);
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 500;
   margin: 0;
 }
+.priority-quiz--running .priority-quiz__head h2,
+.priority-quiz--running .mark__label {
+  color: var(--hero-ink);
+}
 .priority-quiz__meta {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--ink-2);
   margin: 0;
+}
+.priority-quiz--running .priority-quiz__meta {
+  color: var(--hero-muted);
+}
+.priority-quiz--running .btn--primary {
+  background: var(--hero-btn-bg);
+  color: var(--hero-btn-ink);
+  border-color: var(--hero-btn-bg);
 }
 
 /* ---- Student Home Section Intro ---- */
@@ -69,45 +83,37 @@
   margin-bottom: 12px;
 }
 .stu-section-bar h2 {
-  font-size: 21px;
-  font-weight: 800;
+  font-family: var(--font-read);
+  font-size: 20px;
+  font-weight: 500;
 }
 .tz-note {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink-3);
   margin: 0;
 }
 
-/* ---- Distinct, High-Clarity Class Cards (Easy Class Differentiation) ---- */
+/* ---- Clean Hairline Class Cards ---- */
 .h-class {
   background: var(--surface);
-  border-radius: var(--r-card-lg);
-  padding: 26px 28px;
-  box-shadow: var(--clay-card);
-  margin-bottom: 26px;
-  animation: qStaggerIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  padding: 20px 24px;
+  margin-bottom: 18px;
 }
-.h-class:nth-of-type(2) { animation-delay: 0.06s; }
-.h-class:nth-of-type(3) { animation-delay: 0.12s; }
 
-/* Outward-raised clay pillow/bump so the class title pops forward above its inset quiz wells */
 .class-banner {
-  position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--s4);
   flex-wrap: wrap;
-  padding: 20px 24px;
-  margin-bottom: 22px;
-  border-radius: 24px;
-  background: var(--surface-hi);
-  box-shadow: var(--clay-bump);
+  padding-bottom: 14px;
 }
 .class-banner__main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .class-banner__badges {
@@ -117,58 +123,49 @@
   gap: 8px;
 }
 .class-code-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 13px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  box-shadow: var(--clay-primary);
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--well);
+  border: 1px solid var(--line);
 }
 .class-teacher-pill {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink-2);
+  font-size: 12.5px;
+  color: var(--ink-3);
 }
 .class-banner__title {
-  font-family: var(--font-ui);
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
+  font-family: var(--font-read);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
   color: var(--ink);
   margin: 0;
 }
 .class-banner__count {
-  padding: 7px 15px;
-  border-radius: 999px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-3);
   white-space: nowrap;
 }
 
 .h-none {
-  font-size: 14px;
-  color: var(--ink-2);
+  font-size: 13px;
+  color: var(--ink-3);
   margin: 0;
-  padding: 16px 20px;
-  border-radius: 18px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 /* ---- Join Class Card ---- */
 .join-card {
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  padding: 26px 28px;
-  box-shadow: var(--clay-card);
+  padding: 22px 24px;
   margin-top: var(--s5);
 }
 .join-card__grid {
@@ -178,33 +175,37 @@
   align-items: end;
 }
 .join-card h2 {
+  font-family: var(--font-read);
   font-size: 20px;
-  margin-bottom: 6px;
+  font-weight: 500;
+  margin-bottom: 4px;
 }
 .join-card__sub {
-  font-size: 14px;
-  color: var(--ink-2);
-  margin-bottom: 16px;
-}
-.join-help-well {
-  padding: 16px 18px;
-  border-radius: 20px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
   font-size: 13.5px;
   color: var(--ink-2);
+  margin-bottom: 14px;
+}
+.join-help-well {
+  padding: 14px 16px;
+  border-radius: var(--r-row);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.5;
 }
 .join-help-well strong {
   display: block;
   color: var(--ink);
-  margin-bottom: 4px;
+  font-weight: 600;
+  margin-bottom: 3px;
 }
 
 /* ==========================================================================
-   Shared Quiz Start & Receipt Styles (kept compatible for secondary screens)
+   Quiz Start & Submission Receipt Surfaces
    ========================================================================== */
 .q-head { margin-bottom: var(--s5); }
-.q-head h1 { font-size: 28px; font-weight: 800; margin-bottom: var(--s2); }
+.q-head h1 { font-family: var(--font-read); font-size: 28px; font-weight: 500; margin-bottom: 6px; }
 .q-meta { color: var(--ink-2); font-size: var(--t-sm); margin: 0; }
 
 .q-band {
@@ -212,45 +213,48 @@
   grid-template-columns: repeat(3, 1fr);
   gap: var(--s4);
   background: var(--surface);
-  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  box-shadow: var(--clay-card);
-  padding: 22px 26px;
+  padding: 18px 22px;
   margin-bottom: var(--s4);
 }
 .q-band dt {
   order: 2;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-3);
 }
 .q-band dd {
   order: 1;
-  margin: 0 0 4px;
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--accent);
+  margin: 0 0 3px;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--ink);
 }
 .q-band div {
   display: flex;
   flex-direction: column;
-  padding: 12px 16px;
-  border-radius: 18px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
+  padding-right: 12px;
+  border-right: 1px solid var(--line-light);
+}
+.q-band div:last-child {
+  border-right: 0;
+  padding-right: 0;
 }
 
 .q-card {
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  padding: 26px 28px;
-  box-shadow: var(--clay-card);
+  padding: 24px 26px;
 }
 .q-card h2 {
+  font-family: var(--font-read);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 500;
   margin-bottom: var(--s3);
 }
 .q-statusrow {
@@ -263,9 +267,9 @@
   flex-wrap: wrap;
 }
 .q-mono {
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-3);
 }
 .q-instructions {
   font-size: var(--t-base);
@@ -278,13 +282,13 @@
 
 .q-rules { margin: 0; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
 .q-rules div { display: grid; grid-template-columns: 180px 1fr; gap: var(--s4); padding: var(--s2) 0; font-size: var(--t-sm); }
-.q-rules dt { font-weight: 700; }
+.q-rules dt { font-weight: 600; color: var(--ink); }
 .q-rules dd { margin: 0; color: var(--ink-2); }
 
 .q-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); padding-top: var(--s4); flex-wrap: wrap; }
 .q-actions p { margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
 .q-actions form { margin: 0; flex-shrink: 0; }
-.q-foot { margin-top: var(--s4); font-size: 12.5px; color: var(--ink-3); }
+.q-foot { margin-top: var(--s4); font-size: 12px; color: var(--ink-3); }
 .q-blocked { font-size: var(--t-sm); color: var(--ink-2); margin: 0; }
 
 @media (max-width: 720px) {
@@ -292,8 +296,14 @@
   .q-band {
     grid-template-columns: 1fr;
   }
-  .class-banner__title {
-    font-size: 21px;
+  .q-band div {
+    border-right: 0;
+    border-bottom: 1px solid var(--line-light);
+    padding: 0 0 12px;
+  }
+  .q-band div:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
   }
   .q-rules div {
     grid-template-columns: 1fr;

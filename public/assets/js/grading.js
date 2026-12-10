@@ -19,15 +19,6 @@
 (function () {
   'use strict';
 
-  var quizSelect = document.querySelector('[data-autosubmit-quiz]');
-  if (quizSelect) {
-    quizSelect.addEventListener('change', function () {
-      if (quizSelect.form) {
-        quizSelect.form.submit();
-      }
-    });
-  }
-
   var dataEl = document.getElementById('grading-initial-data');
   if (!dataEl) {
     return;
@@ -42,6 +33,7 @@
 
   var csrfToken = parsed.csrf_token || '';
   var workspace = parsed.workspace || null;
+  var initialAttemptId = Number(parsed.initial_attempt_id || 0);
   if (!workspace || !workspace.quiz) {
     return;
   }
@@ -54,6 +46,18 @@
   var paperIndex = 0;
   var paperQuestionIndex = 0;
   var isSaving = false;
+
+  // Honor deep link from Live View ("View attempt ->" ?quiz_id=X&attempt_id=Y)
+  if (initialAttemptId > 0 && Array.isArray(workspace.papers)) {
+    for (var pi = 0; pi < workspace.papers.length; pi++) {
+      if (Number(workspace.papers[pi].attempt_id) === initialAttemptId) {
+        mode = 'paper';
+        paperIndex = pi;
+        paperQuestionIndex = 0;
+        break;
+      }
+    }
+  }
 
   // Undo history stack: stores { response_id, prev_points, prev_feedback, mode, stackIndex, paperIndex, paperQuestionIndex }
   var undoStack = [];

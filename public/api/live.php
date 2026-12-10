@@ -19,10 +19,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../app/bootstrap.php';
 
-$user = current_user();
-if ($user === null || !in_array($user['role'] ?? '', ['teacher', 'admin'], true)) {
-    json_out(['error' => 'Not found'], 404);
-}
+$user = require_api_role('teacher', 'admin');
 
 $teacherId = (int) $user['id'];
 $isAdmin   = ($user['role'] ?? '') === 'admin';

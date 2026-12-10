@@ -130,14 +130,14 @@ try {
         str_contains((string) $evRow1['note'], 'Wi-Fi')
     );
 
-    // Time extension capping at quiz close
-    // Quiz closes in 50 minutes. Adding 120 minutes must be capped at quiz.closes_at!
+    // Time extension past quiz close (explicit per-student accommodation)
+    // Quiz closes in 50 minutes. Adding 120 minutes extends this student's individual deadline past closes_at and logs the note.
     $quizClosesAt = (string) $pdo->query("SELECT closes_at FROM quizzes WHERE id = {$qLive}")->fetchColumn();
-    $extCap = LiveService::extendTime($att1Id, $tLiveA, false, 120, 'Very large extension');
-    check('excessive extension is capped at quiz close time',
-        $extCap['result'] === 'ok' &&
-        $extCap['capped'] === true &&
-        $extCap['new_deadline_at'] === $quizClosesAt
+    $extPast = LiveService::extendTime($att1Id, $tLiveA, false, 120, 'Storm Wi-Fi outage');
+    check('per-student time extension can extend past quiz close time and logs audit note',
+        $extPast['result'] === 'ok' &&
+        $extPast['extends_past_close'] === true &&
+        strtotime((string) $extPast['new_deadline_at'] . ' UTC') > strtotime($quizClosesAt . ' UTC')
     );
 
     // Cannot extend time on already-submitted attempt

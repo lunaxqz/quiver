@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/bootstrap.php';
 
-// Already signed in? Go to your own home page.
+// Already signed in? Go to your own home page (or password change screen if using a temporary password).
 if ($user = current_user()) {
-    redirect(home_path($user['role']));
+    redirect((int) ($user['must_change_password'] ?? 0) === 1 ? '/change_password.php' : home_path($user['role']));
 }
 
 $notice   = null;
@@ -39,7 +39,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if ($found !== null) {
                 RateLimiter::recordSuccess('login', $login['username'], $ip);
                 login_user($found);
-                redirect(home_path($found['role']));
+                redirect((int) ($found['must_change_password'] ?? 0) === 1 ? '/change_password.php' : home_path($found['role']));
             }
             RateLimiter::recordFailure('login', $login['username'], $ip);
             // One message for "no such user" and "wrong password", so nobody can guess which usernames exist.
@@ -55,14 +55,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $reg['privacy']  = post_str('privacy') === '1';
         $pw  = post_raw('reg_password');
         $pw2 = post_raw('reg_confirm');
+        $ip  = client_ip();
         $err = [];
 
+        if (RateLimiter::isRegistrationBlocked($ip)) {
+            http_response_code(429);
+            $err['reg_username'] = 'Too many accounts were created from this connection recently. Please wait 15 minutes or ask your teacher.';
+        }
         if ($reg['first'] === '' || mb_strlen($reg['first']) > 60) { $err['first_name'] = 'Enter your first name (up to 60 letters).'; }
         if ($reg['last']  === '' || mb_strlen($reg['last'])  > 60) { $err['last_name']  = 'Enter your last name (up to 60 letters).'; }
         if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $reg['username'])) {
-            $err['reg_username'] = 'Use 3 to 30 letters, numbers, dots, dashes or underscores.';
+            $err['reg_username'] = $err['reg_username'] ?? 'Use 3 to 30 letters, numbers, dots, dashes or underscores.';
         }
         if (mb_strlen($pw) < 10)       { $err['reg_password'] = 'Use at least 10 characters.'; }
+        elseif (trim($pw) === '')      { $err['reg_password'] = 'Password cannot be only spaces.'; }
         elseif (mb_strlen($pw) > 128)  { $err['reg_password'] = 'Use 128 characters or fewer.'; }
         elseif (strcasecmp($pw, $reg['username']) === 0) { $err['reg_password'] = 'Your password cannot be the same as your username.'; }
         if ($pw !== $pw2)              { $err['reg_confirm'] = 'The two passwords do not match.'; }
@@ -72,6 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!$err) {
             try {
                 $studentId = AuthService::registerStudent($reg['username'], $reg['first'] . ' ' . $reg['last'], $pw);
+                RateLimiter::recordRegistration($reg['username'], $ip, true);
                 $newUser = AuthService::findActiveById($studentId);
                 login_user($newUser);
 
@@ -84,6 +91,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 }
                 redirect('/student/index.php');
             } catch (DuplicateUsernameException $e) {
+                RateLimiter::recordRegistration($reg['username'], $ip, false);
                 $err['reg_username'] = 'That username is taken. Try another one.';
             }
         }
@@ -278,7 +286,7 @@ _page_head('Sign in', ['/assets/css/auth.css'], 'auth');
         ]) ?>
 
         <div class="privacy-well">
-          <strong>Your privacy in plain words:</strong> Only your class teacher sees your quiz answers and scores. Other students cannot see your work, and school administrators only manage accounts.
+          <strong>Your privacy in plain words:</strong> Only your class teacher and authorized school administrators can access your quiz answers and scores. Other students cannot see your work.
         </div>
 
         <div class="field">

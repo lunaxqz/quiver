@@ -503,6 +503,115 @@ try {
     $count = (int) $pdo->query('SELECT COUNT(*) FROM quiz_attempts WHERE quiz_id = ' . $retake . ' AND student_id = ' . $racer)->fetchColumn();
     check('two simultaneous Begins create exactly one attempt', $count === 1);
     check('both tabs land on the same attempt (one started, one resumed)', $results === ['resumed', 'started'] && count($idsSeen) === 1);
+
+    // ---------------------------------------------------------------- Audit Patch Regressions
+    // A. Short-answer auto-grading (case-insensitive & collapsed whitespace)
+    $saQuiz = $mkQuiz($classId, $teacher, -60, 60, 20, 1);
+    $saQ1 = $addQuestion($saQuiz, 1, 'short', 'What does HTTP stand for?', null, [
+        ['Hypertext Transfer Protocol', true],
+        ['HTTP Protocol', true],
+    ]);
+    $saStart = AttemptService::start($racer, $saQuiz);
+    $saAttId = (int) $saStart['attempt_id'];
+    $saSub = AttemptService::submit($saAttId, $racer, [
+        $saQ1 => ['answer_text' => '  hypertext   transfer   protocol ', 'revision' => 1],
+    ]);
+    $saRow = $pdo->query('SELECT status, score FROM quiz_attempts WHERE id = ' . $saAttId)->fetch();
+    check('matching short answer auto-grades to full points and status graded',
+        $saSub['result'] === 'submitted'
+        && $saRow['status'] === 'graded'
+        && (float) $saRow['score'] === 2.0);
+
+    // B. Student Home sweeps overdue in_progress attempts automatically
+    $sweepQuiz = $mkQuiz($classId, $teacher, -60, 60, 20, 1);
+    $addQuestion($sweepQuiz, 1, 'single', '1+1?', null, [['2', true], ['3', false]]);
+    $swAttId = (int) AttemptService::start($racer, $sweepQuiz)['attempt_id'];
+    $pdo->prepare('UPDATE quiz_attempts SET deadline_at = ? WHERE id = ?')
+        ->execute([gmdate('Y-m-d H:i:s', time() - 30), $swAttId]);
+    $racerHome = AttemptService::homeForStudent($racer);
+    $foundSweep = null;
+    foreach ($racerHome[0]['quizzes'] ?? [] as $hq) {
+        if ((int) $hq['id'] === $sweepQuiz) {
+            $foundSweep = $hq;
+        }
+    }
+    check('homeForStudent sweeps overdue attempt and exposes last_completed_id immediately',
+        $foundSweep !== null && (int) ($foundSweep['last_completed_id'] ?? 0) === $swAttId);
+
+    // C. Releasing scores does NOT release partial scores on ungraded submitted attempts
+    $essayQuiz = $mkQuiz($classId, $teacher, -60, 60, 20, 1);
+    $eq1 = $addQuestion($essayQuiz, 1, 'essay', 'Explain ACID.', 'Mention all 4', []);
+    $eqAttId = (int) AttemptService::start($racer, $essayQuiz)['attempt_id'];
+    AttemptService::submit($eqAttId, $racer, [$eq1 => ['answer_text' => 'Atomicity, Consistency, Isolation, Durability', 'revision' => 1]]);
+    ReportService::updateRelease($essayQuiz, $teacher, 'release_scores');
+    $eqRcptBefore = AttemptService::receipt($eqAttId, $racer);
+    check('release_scores keeps score hidden on ungraded submitted attempt until essay is graded',
+        $eqRcptBefore !== null && $eqRcptBefore['status'] === 'submitted' && $eqRcptBefore['score_released'] === false);
+
+    // D. Teacher password reset lifts login RateLimiter lockout immediately
+    $racerUsername = $tag . '_s3';
+    for ($i = 0; $i < RateLimiter::MAX_PAIR; $i++) {
+        RateLimiter::recordFailure('login', $racerUsername, '127.0.0.1');
+    }
+    check('student is blocked after 5 failed logins', RateLimiter::isBlocked('login', $racerUsername, '127.0.0.1') === true);
+    $tempPw = ClassService::issueTemporaryPassword($classId, $racer);
+    check('teacher temporary password reset clears login rate-limit lockout',
+        $tempPw !== null && RateLimiter::isBlocked('login', $racerUsername, '127.0.0.1') === false);
+
+    // E. Removing student mid-attempt finalizes sitting and blocks payload & autosave
+    $midQuiz = $mkQuiz($classId, $teacher, -60, 60, 30, 1);
+    $mq1 = $addQuestion($midQuiz, 1, 'single', 'Mid?', null, [['Yes', true], ['No', false]]);
+    $midAttId = (int) AttemptService::start($racer, $midQuiz)['attempt_id'];
+    ClassService::removeStudent($classId, $racer);
+    $midStatus = (string) $pdo->query('SELECT status FROM quiz_attempts WHERE id = ' . $midAttId)->fetchColumn();
+    check('removing student mid-attempt finalizes attempt and blocks payload and autosave',
+        $midStatus !== 'in_progress'
+        && AttemptService::payload($midAttId, $racer) === null
+        && AttemptService::autosave($midAttId, $racer, [$mq1 => ['option_ids' => [1], 'revision' => 1]])['result'] === 'not_found');
+
+    // F. Hard-delete protection on records with student history
+    $adminActor = $mkUser('adm', 'admin');
+    check('AccountService refuses to hard-delete teacher with classes/history',
+        AccountService::deleteAccount($teacher, $adminActor) !== null);
+    check('AccountService refuses to hard-delete student with quiz attempts',
+        AccountService::deleteAccount($student, $adminActor) !== null);
+
+    $quizDelBlocked = false;
+    try {
+        QuizService::delete($open, $adminActor, true);
+    } catch (DomainException) {
+        $quizDelBlocked = true;
+    }
+    check('QuizService refuses to hard-delete a quiz that has student attempts (even for admin)', $quizDelBlocked);
+
+    $classDelBlocked = false;
+    try {
+        ClassService::delete($classId);
+    } catch (DomainException) {
+        $classDelBlocked = true;
+    }
+    check('ClassService refuses to hard-delete a class with student quiz attempts', $classDelBlocked);
+
+    // G. Round 2 regressions: role-change protection, class archive guardrail, and undo clearing release timestamps
+    $demoteErr = AccountService::updateAccount($teacher, 'Test t', $tag . '_t', 'student', 'active', $adminActor);
+    check('AccountService refuses to demote a teacher who owns classes to student', $demoteErr !== null);
+
+    $promoteErr = AccountService::updateAccount($student, 'Test s1', $tag . '_s1', 'teacher', 'active', $adminActor);
+    check('AccountService refuses to promote a student with quiz attempts to teacher', $promoteErr !== null);
+
+    $archClassBlocked = false;
+    try {
+        ClassService::archive($classId);
+    } catch (DomainException) {
+        $archClassBlocked = true;
+    }
+    check('ClassService refuses to archive a class that has an open quiz or pending grading', $archClassBlocked);
+
+    // Undo after score release clears score_released_at while attempt is reverted to submitted
+    GradingService::undoResponse($shortRespId, $teacher, null, null);
+    $afterUndoRel = AttemptService::receipt($attId, $student);
+    check('undoing a written grade after release withdraws score_released until re-graded',
+        $afterUndoRel !== null && $afterUndoRel['status'] === 'submitted' && $afterUndoRel['score_released'] === false);
 } finally {
     $in = static fn(array $a): string => $a ? implode(',', array_map('intval', $a)) : '0';
     $u = $in($ids['users']);

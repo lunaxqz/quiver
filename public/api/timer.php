@@ -8,10 +8,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../app/bootstrap.php';
 
-$user = current_user();
-if ($user === null || ($user['role'] ?? '') !== 'student') {
-    json_out(['error' => 'Not signed in'], 401);
-}
+$user = require_api_role('student');
 
 $attemptId = (int) ($_GET['attempt_id'] ?? $_POST['attempt_id'] ?? 0);
 $stmt = db()->prepare(

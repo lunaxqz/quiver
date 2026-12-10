@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * The teacher's question bank: the MASTER copies. A quiz takes its own copy later (Day 10),
  * so editing a bank question can never change an old quiz or an old grade.
- * Every query includes "and this question belongs to this teacher".
+ * Every query enforces ownership (`q.teacher_id = ?`) unless `$isAdmin === true`.
  */
 final class QuestionService
 {
@@ -24,13 +24,24 @@ final class QuestionService
     // ------------------------------------------------------------ list
 
     /** @return array{0:string,1:array} the WHERE text and its values */
-    private static function where(int $teacherId, string $q, string $type, string $tag, bool $archived): array
+    private static function where(int $teacherId, string $q, string $type, string $tag, bool $archived, bool $isAdmin = false): array
     {
-        $w = ['q.teacher_id = ?', $archived ? 'q.archived_at IS NOT NULL' : 'q.archived_at IS NULL'];
-        $a = [$teacherId];
+        $w = [$archived ? 'q.archived_at IS NOT NULL' : 'q.archived_at IS NULL'];
+        $a = [];
+        if (!$isAdmin) {
+            $w[] = 'q.teacher_id = ?';
+            $a[] = $teacherId;
+        }
         if ($q !== '') {
-            $w[] = 'q.prompt LIKE ?';
-            $a[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+            if ($isAdmin) {
+                $w[] = '(q.prompt LIKE ? OR u.full_name LIKE ?)';
+                $a[] = $like;
+                $a[] = $like;
+            } else {
+                $w[] = 'q.prompt LIKE ?';
+                $a[] = $like;
+            }
         }
         if (isset(self::TYPES[$type])) {
             $w[] = 'q.type = ?';
@@ -43,33 +54,57 @@ final class QuestionService
         return [implode(' AND ', $w), $a];
     }
 
-    public static function count(int $teacherId, string $q = '', string $type = '', string $tag = '', bool $archived = false): int
-    {
-        [$where, $args] = self::where($teacherId, $q, $type, $tag, $archived);
-        $stmt = db()->prepare('SELECT COUNT(*) FROM questions q WHERE ' . $where);
+    public static function count(
+        int $teacherId,
+        string $q = '',
+        string $type = '',
+        string $tag = '',
+        bool $archived = false,
+        bool $isAdmin = false
+    ): int {
+        [$where, $args] = self::where($teacherId, $q, $type, $tag, $archived, $isAdmin);
+        $stmt = db()->prepare('SELECT COUNT(*) FROM questions q JOIN users u ON u.id = q.teacher_id WHERE ' . $where);
         $stmt->execute($args);
         return (int) $stmt->fetchColumn();
     }
 
-    /** One page of the bank, each row with its tags and "used in N quizzes". */
-    public static function list(int $teacherId, string $q = '', string $type = '', string $tag = '', int $page = 1, bool $archived = false): array
-    {
-        [$where, $args] = self::where($teacherId, $q, $type, $tag, $archived);
+    /** One page of the bank, each row with its author, tags, and "used in N quizzes". */
+    public static function list(
+        int $teacherId,
+        string $q = '',
+        string $type = '',
+        string $tag = '',
+        int $page = 1,
+        bool $archived = false,
+        bool $isAdmin = false
+    ): array {
+        [$where, $args] = self::where($teacherId, $q, $type, $tag, $archived, $isAdmin);
         $offset = max(0, ($page - 1) * self::PER_PAGE);
         $stmt = db()->prepare(
-            'SELECT q.id, q.type, q.prompt, q.points, q.updated_at,
+            'SELECT q.id, q.teacher_id, q.type, q.prompt, q.points, q.updated_at,
+                    u.full_name AS author_name,
                     (SELECT COUNT(DISTINCT qq.quiz_id) FROM quiz_questions qq WHERE qq.source_question_id = q.id) AS used_in,
                     (SELECT GROUP_CONCAT(t.tag ORDER BY t.tag SEPARATOR \',\') FROM question_tags t WHERE t.question_id = q.id) AS tags
-               FROM questions q WHERE ' . $where . '
+               FROM questions q
+               JOIN users u ON u.id = q.teacher_id
+              WHERE ' . $where . '
               ORDER BY q.updated_at DESC, q.id DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . (int) $offset
         );
         $stmt->execute($args);
         return $stmt->fetchAll();
     }
 
-    /** Every tag this teacher has used, for the filter list. */
-    public static function tagsFor(int $teacherId): array
+    /** Every tag this teacher (or all teachers when $isAdmin) has used, for the filter list. */
+    public static function tagsFor(int $teacherId, bool $isAdmin = false): array
     {
+        if ($isAdmin) {
+            $stmt = db()->query(
+                'SELECT DISTINCT t.tag FROM question_tags t JOIN questions q ON q.id = t.question_id
+                  WHERE q.archived_at IS NULL ORDER BY t.tag'
+            );
+            return $stmt->fetchAll(PDO::FETCH_COLUMN);
+        }
+
         $stmt = db()->prepare(
             'SELECT DISTINCT t.tag FROM question_tags t JOIN questions q ON q.id = t.question_id
               WHERE q.teacher_id = ? AND q.archived_at IS NULL ORDER BY t.tag'
@@ -80,11 +115,26 @@ final class QuestionService
 
     // ------------------------------------------------------------ one question
 
-    /** The question with its options and tags, or null if it is not this teacher's. */
-    public static function find(int $id, int $teacherId): ?array
+    /** The question with its options and tags, or null if it is not accessible. */
+    public static function find(int $id, int $teacherId, bool $isAdmin = false): ?array
     {
-        $stmt = db()->prepare('SELECT * FROM questions WHERE id = ? AND teacher_id = ?');
-        $stmt->execute([$id, $teacherId]);
+        if ($isAdmin) {
+            $stmt = db()->prepare(
+                'SELECT q.*, u.full_name AS author_name
+                   FROM questions q
+                   JOIN users u ON u.id = q.teacher_id
+                  WHERE q.id = ?'
+            );
+            $stmt->execute([$id]);
+        } else {
+            $stmt = db()->prepare(
+                'SELECT q.*, u.full_name AS author_name
+                   FROM questions q
+                   JOIN users u ON u.id = q.teacher_id
+                  WHERE q.id = ? AND q.teacher_id = ?'
+            );
+            $stmt->execute([$id, $teacherId]);
+        }
         $row = $stmt->fetch();
         if ($row === false) {
             return null;
@@ -117,10 +167,45 @@ final class QuestionService
     }
 
     /** Archive hides a bank question; restore brings it back. Quizzes that used it are not affected. */
-    public static function setArchived(int $id, int $teacherId, bool $archived): void
+    public static function setArchived(int $id, int $teacherId, bool $archived, bool $isAdmin = false): void
     {
+        if ($isAdmin) {
+            db()->prepare('UPDATE questions SET archived_at = ? WHERE id = ?')
+                ->execute([$archived ? utc_now() : null, $id]);
+            return;
+        }
         db()->prepare('UPDATE questions SET archived_at = ? WHERE id = ? AND teacher_id = ?')
             ->execute([$archived ? utc_now() : null, $id, $teacherId]);
+    }
+
+    /**
+     * Permanently deletes a bank question while detaching `quiz_questions.source_question_id`
+     * so frozen copies on existing quizzes and student grades remain completely intact.
+     */
+    public static function delete(int $id, int $teacherId, bool $isAdmin = false): bool
+    {
+        if (self::find($id, $teacherId, $isAdmin) === null) {
+            return false;
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE quiz_questions SET source_question_id = NULL WHERE source_question_id = ?')
+                ->execute([$id]);
+            $pdo->prepare('DELETE FROM question_options WHERE question_id = ?')
+                ->execute([$id]);
+            $pdo->prepare('DELETE FROM question_tags WHERE question_id = ?')
+                ->execute([$id]);
+            $pdo->prepare('DELETE FROM questions WHERE id = ?')
+                ->execute([$id]);
+            $pdo->commit();
+            return true;
+        } catch (Throwable $t) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $t;
+        }
     }
 
     /**
@@ -193,8 +278,8 @@ final class QuestionService
         return $err;
     }
 
-    /** Saves a valid form. $id null creates; otherwise updates (only if it is this teacher's). Returns the id. */
-    public static function save(int $teacherId, ?int $id, array $d): int
+    /** Saves a valid form. $id null creates; otherwise updates (preserving original author when $isAdmin). Returns the id. */
+    public static function save(int $teacherId, ?int $id, array $d, bool $isAdmin = false): int
     {
         $pdo = db();
         $rubric = $d['type'] === 'essay' && trim((string) ($d['rubric'] ?? '')) !== '' ? trim((string) $d['rubric']) : null;
@@ -206,10 +291,18 @@ final class QuestionService
                     ->execute([$teacherId, $d['type'], $d['prompt'], $d['points'], $rubric, $now, $now]);
                 $id = (int) $pdo->lastInsertId();
             } else {
-                $u = $pdo->prepare('UPDATE questions SET prompt = ?, points = ?, rubric = ?, updated_at = ? WHERE id = ? AND teacher_id = ?');
-                $u->execute([$d['prompt'], $d['points'], $rubric, $now, $id, $teacherId]);
-                if ($u->rowCount() === 0 && self::find($id, $teacherId) === null) {
-                    throw new RuntimeException('Not your question.');
+                if ($isAdmin) {
+                    $u = $pdo->prepare('UPDATE questions SET prompt = ?, points = ?, rubric = ?, updated_at = ? WHERE id = ?');
+                    $u->execute([$d['prompt'], $d['points'], $rubric, $now, $id]);
+                    if ($u->rowCount() === 0 && self::find($id, $teacherId, true) === null) {
+                        throw new RuntimeException('Question not found.');
+                    }
+                } else {
+                    $u = $pdo->prepare('UPDATE questions SET prompt = ?, points = ?, rubric = ?, updated_at = ? WHERE id = ? AND teacher_id = ?');
+                    $u->execute([$d['prompt'], $d['points'], $rubric, $now, $id, $teacherId]);
+                    if ($u->rowCount() === 0 && self::find($id, $teacherId, false) === null) {
+                        throw new RuntimeException('Not your question.');
+                    }
                 }
                 $pdo->prepare('DELETE FROM question_options WHERE question_id = ?')->execute([$id]);
                 $pdo->prepare('DELETE FROM question_tags WHERE question_id = ?')->execute([$id]);

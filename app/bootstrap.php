@@ -57,6 +57,29 @@ $showDetails = $isDev || isset($envProblem);
 
 set_exception_handler(function (Throwable $t) use ($showDetails): void {
     error_log($t::class . ': ' . $t->getMessage() . ' in ' . $t->getFile() . ':' . $t->getLine());
+
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, $t::class . ': ' . $t->getMessage() . ' in ' . $t->getFile() . ':' . $t->getLine() . "\n");
+        exit(1);
+    }
+
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
+    $isApi  = str_contains($script, '/api/') || str_contains($accept, 'application/json');
+
+    if ($isApi) {
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        $payload = ['ok' => false, 'error' => 'Something went wrong. Please try again.'];
+        if ($showDetails) {
+            $payload['detail'] = $t::class . ': ' . $t->getMessage();
+        }
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit(1);
+    }
+
     if (!headers_sent()) {
         http_response_code(500);
         header('Content-Type: text/html; charset=utf-8');
@@ -68,6 +91,7 @@ set_exception_handler(function (Throwable $t) use ($showDetails): void {
     } else {
         echo '<p style="font:16px sans-serif;padding:24px">Something went wrong. Please try again.</p>';
     }
+    exit(1);
 });
 
 if (isset($envProblem)) {

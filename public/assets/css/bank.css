@@ -6,7 +6,7 @@
 .eyebrow { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); margin:0 0 var(--s3); }
 .linklike--quiet { color:var(--ink-3); text-decoration:none; }
 .linklike--quiet:hover { color:var(--ink); text-decoration:underline; }
-.btn--off { background:#E9E5DC; border-color:#E9E5DC; color:var(--ink-3); cursor:default; }
+.btn--off { background:var(--well); border-color:var(--line); color:var(--ink-3); cursor:default; }
 
 /* ---- bank list ---- */
 .bank-card { padding:var(--s5) var(--s5) var(--s4); }
@@ -38,8 +38,8 @@
 
 .opt-row { display:flex; align-items:center; gap:var(--s3); margin-bottom:var(--s3); }
 .key { width:18px; height:18px; accent-color:var(--ink); flex:none; margin:0; }
-.opt-box { flex:1; display:flex; align-items:center; gap:var(--s3); height:44px; padding:0 var(--s3); background:var(--surface); border:1px solid #DAD7CF; border-radius:10px; }
-.opt-box:hover { border-color:#BFBBB1; }
+.opt-box { flex:1; display:flex; align-items:center; gap:var(--s3); height:40px; padding:0 var(--s3); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--r-input); }
+.opt-box:hover { border-color:var(--ink-3); }
 .opt-box:focus-within, .is-key .opt-box { border-color:var(--ink); }
 .opt-box[data-invalid] { border-color:var(--problem); }
 .opt-letter { font-size:12px; color:var(--ink-3); width:12px; }
@@ -50,7 +50,7 @@
 .opt-remove:hover { color:var(--problem); }
 .opt-remove[hidden], #add-opt[hidden] { display:none; }
 
-.tag-box { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-height:44px; padding:var(--s2) var(--s3); background:var(--surface); border:1px solid #DAD7CF; border-radius:10px; }
+.tag-box { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-height:40px; padding:var(--s2) var(--s3); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--r-input); }
 .tag-box:focus-within { border-color:var(--ink); }
 .tag-box[data-invalid] { border-color:var(--problem); }
 .tag-chip { display:inline-flex; align-items:center; gap:var(--s1); font-size:var(--t-sm); }

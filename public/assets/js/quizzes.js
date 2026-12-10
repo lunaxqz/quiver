@@ -61,19 +61,7 @@
     }
   });
 
-  // ---- Auto-submit filter selects & confirm forms ----
-  document.addEventListener('change', function (ev) {
-    if (ev.target.matches('[data-autosubmit]') && ev.target.form) {
-      ev.target.form.submit();
-    }
-  });
-
-  document.addEventListener('submit', function (ev) {
-    var msg = ev.target.getAttribute('data-confirm');
-    if (msg && !window.confirm(msg)) {
-      ev.preventDefault();
-    }
-  });
+  // ---- Auto-submit filter selects & [data-confirm] forms are handled globally in ui.js ----
 
   // ---- Bank Modal Filtering ----
   var filterText = document.getElementById('bank-filter-text');
@@ -120,9 +108,26 @@
     if (editOptsContainer) {
       editOptsContainer.textContent = '';
       var isObjective = ['single', 'true_false', 'multi'].indexOf(qData.type) !== -1 && Array.isArray(qData.options);
-      editOptsContainer.hidden = !isObjective;
+      var isShort = qData.type === 'short';
+      editOptsContainer.hidden = !isObjective && !isShort;
 
-      if (isObjective) {
+      if (isShort) {
+        var shortTitle = document.createElement('h4');
+        shortTitle.className = 'edit-options-title';
+        shortTitle.textContent = 'Accepted answers (one per line)';
+        editOptsContainer.appendChild(shortTitle);
+
+        var shortArea = document.createElement('textarea');
+        shortArea.className = 'input input--area';
+        shortArea.name = 'accepted_answers';
+        shortArea.rows = 3;
+        shortArea.required = true;
+        var acceptedLines = Array.isArray(qData.options)
+          ? qData.options.map(function (o) { return o.label || ''; }).filter(Boolean)
+          : [];
+        shortArea.value = acceptedLines.join('\n');
+        editOptsContainer.appendChild(shortArea);
+      } else if (isObjective) {
         var optTitle = document.createElement('h4');
         optTitle.className = 'edit-options-title';
         optTitle.textContent = 'Options & Answer Key';
@@ -179,7 +184,7 @@
 
   var isDraft = builderForm.getAttribute('data-is-draft') === '1';
   var quizId = builderForm.getAttribute('data-quiz-id') || '';
-  var csrfInput = builderForm.querySelector('input[name="csrf_token"]');
+  var csrfInput = builderForm.querySelector('input[name="_csrf"]');
   var csrfToken = csrfInput ? csrfInput.value : '';
 
   var pointsInputs = document.querySelectorAll('.q-points-input');
@@ -198,14 +203,18 @@
   pointsInputs.forEach(function (inp) {
     inp.addEventListener('input', updateTotalPoints);
     inp.addEventListener('change', function () {
+      var val = parseFloat(inp.value);
+      if (isNaN(val) || val < 0.25) { val = 0.25; }
+      if (val > 100) { val = 100; }
+      val = Math.round(val * 100) / 100;
+      inp.value = String(val);
       updateTotalPoints();
       if (!isDraft || !quizId) { return; }
 
       var qid = inp.getAttribute('data-qid');
-      var val = parseFloat(inp.value) || 0;
 
       var data = new FormData();
-      data.append('csrf_token', csrfToken);
+      data.append('_csrf', csrfToken);
       data.append('id', quizId);
       data.append('action', 'update_points');
       data.append('quiz_question_id', qid);
@@ -213,8 +222,17 @@
 
       fetch('/teacher/quiz.php', {
         method: 'POST',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRF-Token': csrfToken,
+          'Accept': 'application/json'
+        },
         body: data
+      }).then(function (res) {
+        if (!res.ok) {
+          window.location.reload();
+        }
       }).catch(function () {});
     });
   });
@@ -253,15 +271,24 @@
         });
 
         var data = new FormData();
-        data.append('csrf_token', csrfToken);
+        data.append('_csrf', csrfToken);
         data.append('id', quizId);
         data.append('action', 'reorder');
         data.append('ordered_ids', JSON.stringify(orderedIds));
 
         fetch('/teacher/quiz.php', {
           method: 'POST',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          credentials: 'same-origin',
+          headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-Token': csrfToken,
+            'Accept': 'application/json'
+          },
           body: data
+        }).then(function (res) {
+          if (!res.ok) {
+            window.location.reload();
+          }
         }).catch(function () {});
       });
 

@@ -1,317 +1,326 @@
 /* ==========================================================================
-   QUIVER Teacher Overview & Today Rail (Claymorphic Warm Taupe)
+   QUIVER Teacher Overview — Obsidian Live Hero, Triage Feed & Week Table
    ========================================================================== */
 
-.page-head--clean h1 {
-  font-family: var(--font-ui);
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.page-head__sub {
-  font-size: var(--t-base);
-  color: var(--ink-2);
-  margin: 6px 0 0;
-}
-
-/* ---- Closing Soon Clay Hero Card ---- */
+/* ---- Closing Soon Obsidian Hero Card ---- */
 .today-hero {
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: var(--r-card-lg);
-  border: 2px solid var(--st-prog-bd);
+  background: var(--hero-bg);
+  color: var(--hero-ink);
+  border: 1px solid var(--hero-line);
+  border-radius: var(--r-surface);
   padding: 28px 32px;
   display: grid;
-  grid-template-columns: 1.25fr 310px;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 32px;
   align-items: center;
-  margin-bottom: var(--s5);
-  box-shadow: var(--clay-card);
+  margin-bottom: var(--s4);
+  box-shadow: var(--shadow-md);
 }
+
 .today-hero__left {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 10px;
 }
-.today-hero__headline {
-  font-size: 23px;
-  font-weight: 800;
-  line-height: 1.3;
-  color: var(--ink);
-  margin: 2px 0 0;
-  max-width: 38ch;
+
+.today-hero__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #F59E0B;
 }
+
+.today-hero__pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #F59E0B;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.today-hero__headline {
+  font-family: var(--font-read);
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--hero-ink);
+  margin: 2px 0 0;
+  max-width: 42ch;
+}
+
 .today-hero__meta {
-  font-size: 14px;
-  color: var(--ink-2);
+  font-size: 13px;
+  color: var(--hero-muted);
   margin: 0 0 8px;
 }
 
-.today-hero__right {
-  padding: 20px 22px;
-  border-radius: 22px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.today-hero__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  min-height: 36px;
+  border-radius: var(--r-control);
+  background: var(--hero-btn-bg);
+  color: var(--hero-btn-ink);
+  font: 500 13.5px/1.2 var(--font-ui);
+  text-decoration: none;
+  transition: transform 65ms cubic-bezier(0.2, 0, 0, 1), opacity 110ms linear;
 }
-.today-hero__timer-label {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-2);
+.today-hero__cta:hover {
+  opacity: 0.9;
 }
-.today-hero__timer {
-  font-family: var(--font-ui);
-  font-size: 40px;
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.today-hero__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 4px;
-}
-.today-hero__counts .mark {
-  padding: 4px 10px;
-  font-size: 12px;
+.today-hero__cta:active {
+  transform: translateY(1px) scale(0.985);
 }
 
-/* ---- Today / Up Next Action Card ---- */
+.today-hero__right {
+  border-left: 1px solid var(--hero-line);
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.today-hero__timer-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hero-muted);
+  margin-bottom: 4px;
+}
+
+.today-hero__timer {
+  font-family: var(--font-ui);
+  font-size: 44px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--hero-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Live Student Tile Matrix ---- */
+.hero-matrix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 220px;
+  margin-top: 14px;
+}
+
+.hero-cell {
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.hero-cell--submitted {
+  background: var(--hero-ink);
+}
+.hero-cell--working {
+  background: rgba(96, 165, 250, 0.12);
+  border: 1.5px solid #60A5FA;
+}
+.hero-cell--disconnected {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1.5px dashed #F59E0B;
+}
+@keyframes qHeroCellSnap {
+  0%   { transform: scale(0.82); box-shadow: 0 0 0 0 var(--hero-ink); }
+  55%  { transform: scale(1.18); box-shadow: 0 0 0 4px rgba(250, 249, 246, 0); }
+  100% { transform: none;        box-shadow: 0 0 0 0 rgba(250, 249, 246, 0); }
+}
+.hero-cell--snap {
+  animation: qHeroCellSnap 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.hero-cell-more {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--hero-muted);
+  line-height: 15px;
+  padding-left: 3px;
+}
+
+.today-hero__legend {
+  font-size: 11px;
+  color: var(--hero-muted);
+  margin: 10px 0 0;
+  line-height: 1.4;
+}
+
+/* ---- Actionable Triage Feed ("Needs Attention" / "Also Today") ---- */
 .today-card {
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  padding: 24px 28px;
-  margin-bottom: var(--s5);
-  box-shadow: var(--clay-card);
+  margin-bottom: var(--s4);
+  overflow: hidden;
 }
+
 .today-card__head {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
+  padding: 12px 24px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 14px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line-light);
 }
+
 .today-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
-.today-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: var(--s4);
-  align-items: center;
-  padding: 16px 20px;
-  border-radius: var(--r-row);
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+.today-list.has-reticle {
+  position: relative;
 }
-.today-row:hover {
-  transform: translateX(4px);
-  background: var(--well-hover);
-}
-.today-row__detail {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-  line-height: 1.45;
+.today-list.has-reticle > .ui-reticle {
+  border-radius: 0;
 }
 
-/* ---- Calm Up-to-Date Card ---- */
+.today-row {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--line-light);
+}
+.today-list.has-reticle > .today-row {
+  position: relative;
+  z-index: 1;
+}
+.today-row:last-child {
+  border-bottom: 0;
+}
+.today-row:hover {
+  background: var(--accent-soft);
+}
+.today-list.has-reticle > .today-row:hover {
+  background: transparent;
+}
+
+.today-row__detail {
+  font-size: 13.5px;
+  font-weight: 450;
+  color: var(--ink);
+  line-height: 1.45;
+  min-width: 0;
+}
+
+/* ---- Calm Up-to-Date Status Bar ---- */
 .today-calm-card {
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  padding: 24px 28px;
-  margin-bottom: var(--s5);
-  box-shadow: var(--clay-card);
+  padding: 14px 22px;
+  margin-bottom: var(--s4);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s4);
+  gap: var(--s3);
   flex-wrap: wrap;
 }
 .today-calm-card__left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.today-calm-card__title {
-  font-weight: 800;
-  font-size: 17px;
-  color: var(--ink);
-  margin: 0 0 3px;
+.today-calm-card__sep {
+  color: var(--ink-4);
 }
 .today-calm-card__sub {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--ink-2);
   margin: 0;
 }
 
-/* ---- Summary Line ---- */
+/* ---- Quiet Summary Metadata Line ---- */
 .overview-summary-line {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink-2);
-  margin: 0 0 20px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin: 0 0 14px 2px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* ---- This Week Quizzes Card ---- */
+/* ---- This Week Quizzes Table Card ---- */
 .week-card {
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-surface);
-  padding: 26px 28px;
-  box-shadow: var(--clay-card);
+  padding: 22px 24px;
 }
 .week-card__head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--s3);
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .week-card__head h2 {
+  font-family: var(--font-read);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 500;
   margin: 0;
 }
 .week-card__tz {
-  font-size: 12.5px;
-  color: var(--ink-3);
-  margin: 3px 0 0;
-}
-
-.week-card .table-wrap {
-  overflow: visible;
-}
-
-.tbl--week {
-  display: block;
-  width: 100%;
-}
-.tbl--week thead {
-  display: block;
-}
-.tbl--week tbody {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.tbl--week tr {
-  display: grid;
-  grid-template-columns: minmax(190px, 1.8fr) auto minmax(120px, 1.1fr) auto auto;
-  gap: 16px;
-  align-items: center;
-}
-.tbl--week thead tr {
-  padding: 0 20px 8px;
-}
-.tbl--week th {
-  text-align: left;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-3);
-  padding: 0;
+  margin: 2px 0 0;
 }
-.tbl--week th:last-child {
-  text-align: right;
-}
-.tbl--week tbody tr {
-  padding: 16px 20px;
-  border-radius: 20px;
-  background: var(--well);
-  box-shadow: var(--clay-well);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
-}
-.tbl--week tbody tr:hover {
-  transform: translateX(4px);
-  background: var(--well-hover);
-}
-.tbl--week td {
-  padding: 0;
-  font-size: var(--t-sm);
-  min-width: 0;
-}
-.tbl--week td:last-child {
-  text-align: right;
-  white-space: nowrap;
-}
-.week-quiz-title {
-  display: block;
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--ink);
-  text-decoration: none;
-}
-.week-quiz-title:hover {
-  text-decoration: underline;
-}
-.week-quiz-meta {
-  display: block;
-  font-size: 12.5px;
-  color: var(--ink-2);
-  margin-top: 2px;
-}
+
 .week-sub-wrap {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.week-sub-count {
+  font-size: 13px;
+  color: var(--ink-2);
+  min-width: 46px;
+}
 .week-bar {
-  width: 78px;
-  height: 10px;
+  width: 58px;
+  height: 3.5px;
   border-radius: 999px;
-  background: var(--surface);
-  box-shadow: var(--clay-well);
+  background: var(--line);
   overflow: hidden;
-  padding: 2px;
   display: inline-block;
 }
 .week-bar__fill {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-deep));
+  background: var(--ink);
   border-radius: 999px;
-  transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (max-width: 920px) {
+@media (max-width: 900px) {
   .today-hero {
     grid-template-columns: 1fr;
+    padding: 22px 24px;
+    gap: 20px;
+  }
+  .today-hero__right {
+    border-left: 0;
+    border-top: 1px solid var(--hero-line);
+    padding-left: 0;
+    padding-top: 18px;
   }
   .today-row {
     grid-template-columns: 1fr;
-    gap: 10px;
-  }
-  .tbl--week thead {
-    display: none;
-  }
-  .tbl--week tbody tr {
-    grid-template-columns: 1fr auto;
-    gap: 10px 16px;
-  }
-  .tbl--week td:first-child {
-    grid-column: 1 / -1;
-  }
-  .tbl--week td:last-child {
-    grid-column: 1 / -1;
-    text-align: left;
+    gap: 8px;
+    padding: 14px 18px;
   }
 }

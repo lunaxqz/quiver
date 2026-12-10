@@ -2,13 +2,14 @@
 declare(strict_types=1);
 
 /**
- * Teacher review release, class statistics & CSV export (Day 16)
+ * Teacher & Administrator review release, class statistics & CSV export (Day 16)
  * Matches Figma "QUIVER Review release and reports.png".
  *
  * Rules enforced here:
- *  - Every lookup and mutation checks teacher ownership (`ReportService` returns null / not_found -> 404).
+ *  - Every lookup and mutation checks teacher ownership (`ReportService` returns null / not_found -> 404) or admin role.
  *  - Independent release controls for Scores (`score_released_at`) and Answer review (`review_released_at`),
  *    plus configurable release mode (manual, on submission, scheduled in Asia/Manila).
+ *  - Finished quizzes whose scores have been released can be archived right from this report screen.
  *  - Class statistics (Mean, Median, Score range, Graded attempts) follow the quiz's `score_policy` (`highest` vs `latest`).
  *  - Student results table is alphabetical, shows no public rankings, supports search and pagination.
  *  - Export CSV streams a UTF-8 BOM (`\xEF\xBB\xBF`) file with spreadsheet formula injection neutralized (`=`, `+`, `-`, `@`).
@@ -17,11 +18,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/helpers/layout.php';
 
-$user      = require_role('teacher');
+$user      = require_role('teacher', 'admin');
 $teacherId = (int) $user['id'];
+$isAdmin   = ($user['role'] ?? '') === 'admin';
 
 $requestedQuizId = (int) ($_GET['quiz_id'] ?? $_POST['quiz_id'] ?? $_GET['id'] ?? 0);
-$quizzes         = ReportService::listQuizzesForReports($teacherId);
+$quizzes         = ReportService::listQuizzesForReports($teacherId, $isAdmin);
 
 if ($requestedQuizId > 0) {
     $activeQuizId = $requestedQuizId;
@@ -33,7 +35,7 @@ if ($requestedQuizId > 0) {
 
 // Handle CSV Export (?quiz_id=N&export=csv)
 if ($activeQuizId > 0 && (($_GET['export'] ?? '') === 'csv')) {
-    $csv = ReportService::exportCsv($activeQuizId, $teacherId);
+    $csv = ReportService::exportCsv($activeQuizId, $teacherId, null, $isAdmin);
     if ($csv === null) {
         abort_404();
     }
@@ -44,7 +46,7 @@ if ($activeQuizId > 0 && (($_GET['export'] ?? '') === 'csv')) {
     exit;
 }
 
-// Handle POST actions (release/hold scores, release/hold review, or save release schedule/mode)
+// Handle POST actions (release/hold scores, release/hold review, save release schedule/mode, or archive/restore finished quiz)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     csrf_verify();
     $action = post_str('action');
@@ -53,10 +55,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         abort_404();
     }
 
+    if ($action === 'archive_quiz' || $action === 'restore_quiz') {
+        try {
+            QuizService::setArchived($postQuizId, $teacherId, $action === 'archive_quiz', $isAdmin);
+            flash_set(
+                $action === 'archive_quiz'
+                    ? 'Finished quiz archived. Student score receipts and report records remain accessible.'
+                    : 'Quiz restored to active listings.'
+            );
+        } catch (Throwable $e) {
+            flash_set($e->getMessage(), 'error');
+        }
+        redirect('/teacher/reports.php?quiz_id=' . $postQuizId);
+    }
+
     if (in_array($action, ['release_scores', 'hold_scores', 'release_review', 'hold_review'], true)) {
-        $res = ReportService::updateRelease($postQuizId, $teacherId, $action);
+        $res = ReportService::updateRelease($postQuizId, $teacherId, $action, [], null, $isAdmin);
         if ($res['result'] === 'not_found') {
             abort_404();
+        }
+        if ($res['result'] !== 'ok') {
+            flash_set($res['error'] ?? 'Could not update release state.', 'error');
+            redirect('/teacher/reports.php?quiz_id=' . $postQuizId);
         }
         $msg = match ($action) {
             'release_scores' => 'Scores have been released to students.',
@@ -73,7 +93,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             'score_release'     => post_str('score_release'),
             'review_release'    => post_str('review_release'),
             'release_at_manila' => post_str('release_at_manila'),
-        ]);
+        ], null, $isAdmin);
         if ($res['result'] === 'not_found') {
             abort_404();
         }
@@ -89,7 +109,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
 $page   = max(1, (int) ($_GET['p'] ?? 1));
 
-$report = $activeQuizId > 0 ? ReportService::reportForQuiz($activeQuizId, $teacherId, $search, $page) : null;
+$report = $activeQuizId > 0 ? ReportService::reportForQuiz($activeQuizId, $teacherId, $search, $page, null, $isAdmin) : null;
 if ($requestedQuizId > 0 && $report === null) {
     // Return 404 (never 403) when a teacher tries to open another teacher's quiz report
     abort_404();
@@ -101,7 +121,7 @@ if ($report === null) {
         'reports',
         'teacher',
         ['/assets/css/classes.css', '/assets/css/reports.css'],
-        'Review, release & report across your published quizzes.'
+        $isAdmin ? 'Review, release & report across all published school quizzes.' : 'Review, release & report across your published quizzes.'
     );
     echo state_empty(
         'No published quizzes yet',
@@ -113,9 +133,10 @@ if ($report === null) {
     exit;
 }
 
-$q     = $report['quiz'];
-$stats = $report['stats'];
-$rows  = $report['students'];
+$q          = $report['quiz'];
+$stats      = $report['stats'];
+$rows       = $report['students'];
+$isArchived = ($q['status'] ?? '') === 'archived';
 
 $fmtNum = static function (?float $v): string {
     if ($v === null) {
@@ -128,11 +149,31 @@ $phaseSub = match ($q['phase']) {
     'closed'    => $q['closes_manila'] !== '' ? 'Closed ' . $q['closes_manila'] : 'Closed',
     'open'      => $q['closes_manila'] !== '' ? 'Open · Closes ' . $q['closes_manila'] : 'Open',
     'scheduled' => 'Scheduled',
-    default     => ucfirst($q['phase']),
+    default     => ucfirst((string) $q['phase']),
 };
+if ($isArchived) {
+    $phaseSub .= ' · Archived';
+}
 
-$subtitle = 'Review, release &amp; report · ' . e($q['class_label']) . ' · ' . e($phaseSub);
-$exportBtn = '<a class="btn btn--pill btn-export-csv" href="/teacher/reports.php?quiz_id=' . (int) $q['id'] . '&amp;export=csv">Export CSV &darr;</a>';
+$subtitle = 'Review, release &amp; report · ' . e($q['class_label'])
+    . ($isAdmin && !empty($q['teacher_name']) ? ' · ' . e($q['teacher_name']) : '')
+    . ' · ' . e($phaseSub);
+
+$headerActions = '<div class="btn-row">';
+if ($isArchived) {
+    $headerActions .= '<form class="inline-form" method="post" action="/teacher/reports.php">'
+        . csrf_field()
+        . '<input type="hidden" name="quiz_id" value="' . (int) $q['id'] . '">'
+        . '<input type="hidden" name="action" value="restore_quiz">'
+        . '<button class="btn btn--pill" type="submit">Restore quiz</button></form>';
+} elseif (!empty($q['can_archive'])) {
+    $headerActions .= '<form class="inline-form" method="post" action="/teacher/reports.php" data-confirm="Archive this finished quiz? Student scores and report records stay accessible.">'
+        . csrf_field()
+        . '<input type="hidden" name="quiz_id" value="' . (int) $q['id'] . '">'
+        . '<input type="hidden" name="action" value="archive_quiz">'
+        . '<button class="btn btn--pill" type="submit">Archive quiz</button></form>';
+}
+$headerActions .= '<a class="btn btn--pill btn-export-csv" href="/teacher/reports.php?quiz_id=' . (int) $q['id'] . '&amp;export=csv">Export CSV &darr;</a></div>';
 
 teacher_start(
     (string) $q['title'],
@@ -140,7 +181,7 @@ teacher_start(
     'teacher',
     ['/assets/css/classes.css', '/assets/css/reports.css'],
     $subtitle,
-    $exportBtn
+    $headerActions
 );
 
 // Build top banner status mark, headline, and detail line matching Figma
@@ -154,8 +195,10 @@ if ($pendingCount > 0) {
     $bannerMark  = status_mark('attention', 'Needs grading');
     $bannerTitle = $pendingCount . ' written ' . ($pendingCount === 1 ? 'answer needs' : 'answers need') . ' grading before all results are final.';
 } elseif ($subCount === 0) {
-    $bannerMark  = status_mark('neutral', 'No submissions yet');
-    $bannerTitle = 'No student attempts have been submitted yet.';
+    $bannerMark  = $q['scores_released'] ? status_mark('complete', 'Scores released') : status_mark('neutral', 'No submissions yet');
+    $bannerTitle = $q['scores_released']
+        ? 'No student attempts were submitted. Score release is active.'
+        : 'No student attempts have been submitted yet.';
 } elseif ($q['scores_released'] && $q['reviews_released']) {
     $bannerMark  = status_mark('complete', 'Released');
     $bannerTitle = 'All ' . $gradedCount . ' ' . ($gradedCount === 1 ? 'attempt is' : 'attempts are') . ' graded. Scores and answer review are released.';
@@ -190,13 +233,15 @@ function reports_page_url(int $quizId, string $qSearch, int $p): string
 <?php if (count($quizzes) > 1): ?>
   <form class="reports-quiz-switcher" method="get" action="/teacher/reports.php">
     <label class="reports-quiz-switcher__label" for="reports_quiz_select">Quiz:</label>
-    <select class="input reports-quiz-switcher__select" id="reports_quiz_select" name="quiz_id" data-autosubmit-report>
+    <select class="input reports-quiz-switcher__select" id="reports_quiz_select" name="quiz_id" data-autosubmit>
       <?php foreach ($quizzes as $qz):
-          $qId = (int) $qz['id'];
+          $qId    = (int) $qz['id'];
           $qClass = trim(($qz['course_code'] ?? '') . (($qz['section'] ?? '') !== '' ? ', Section ' . $qz['section'] : ''), ', ');
+          $qOwner = $isAdmin && !empty($qz['owner_name']) ? ' · ' . $qz['owner_name'] : '';
+          $qArch  = ($qz['status'] ?? '') === 'archived' ? ' · Archived' : '';
       ?>
         <option value="<?= $qId ?>"<?= $qId === (int) $q['id'] ? ' selected' : '' ?>>
-          <?= e($qz['title']) ?> (<?= e($qClass !== '' ? $qClass : $qz['class_name']) ?> · <?= (int) $qz['submitted_count'] ?>/<?= (int) $qz['roster_count'] ?> submitted)
+          <?= e($qz['title']) ?> (<?= e(($qClass !== '' ? $qClass : $qz['class_name']) . $qOwner) ?> · <?= (int) $qz['submitted_count'] ?>/<?= (int) $qz['roster_count'] ?> submitted<?= e($qArch) ?>)
         </option>
       <?php endforeach; ?>
     </select>
@@ -248,7 +293,7 @@ function reports_page_url(int $quizId, string $qSearch, int $p): string
         <input type="hidden" name="quiz_id" value="<?= (int) $q['id'] ?>">
         <?php if ($q['scores_released']): ?>
           <input type="hidden" name="action" value="hold_scores">
-          <button type="submit" class="btn btn--pill rep-btn-outline">Hold scores</button>
+          <button type="submit" class="btn btn--pill rep-btn-outline"<?= $isArchived ? ' disabled title="Restore this archived quiz before holding scores"' : '' ?>>Hold scores</button>
         <?php else: ?>
           <input type="hidden" name="action" value="release_scores">
           <button type="submit" class="btn btn--primary btn--pill rep-btn-solid">Release scores</button>
@@ -304,7 +349,7 @@ function reports_page_url(int $quizId, string $qSearch, int $p): string
       <div class="field">
         <label class="field__label" for="score_release_mode">Scores release mode</label>
         <select class="input" id="score_release_mode" name="score_release">
-          <option value="manual"<?= $q['score_release'] === 'manual' ? ' selected' : '' ?>>Manual (teacher clicks Release)</option>
+          <option value="manual"<?= $q['score_release'] === 'manual' ? ' selected' : '' ?><?= $isArchived ? ' disabled' : '' ?>>Manual (teacher clicks Release)</option>
           <option value="on_submission"<?= $q['score_release'] === 'on_submission' ? ' selected' : '' ?>>Immediate once graded</option>
           <option value="scheduled"<?= $q['score_release'] === 'scheduled' ? ' selected' : '' ?>>Scheduled date &amp; time</option>
         </select>
@@ -470,8 +515,6 @@ function reports_page_url(int $quizId, string $qSearch, int $p): string
 </section>
 
 <p class="rep-privacy-foot">
-  Controlled access: only <?= e($q['teacher_name']) ?> can manage this report; each student sees only their own released result. Administrators cannot view answers or grades. Store exported CSV files securely.
+  Controlled access: only <?= e($q['teacher_name']) ?> and school administrators can manage this report; each student sees only their own released result. Store exported CSV files securely.
 </p>
-
-<script src="/assets/js/reports.js" defer></script>
 <?php teacher_end();

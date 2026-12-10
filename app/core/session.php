@@ -35,5 +35,16 @@ function session_boot(): void
         session_regenerate_id(true);
         $_SESSION['signed_out_idle'] = true;
     }
-    $_SESSION['last_activity'] = $now;
+
+    // Passive background GET polls must not extend the idle timer on an unattended terminal
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $isPassivePoll = $method === 'GET' && (
+        str_ends_with($script, '/api/today.php')
+        || str_ends_with($script, '/api/live.php')
+        || str_ends_with($script, '/api/timer.php')
+    );
+    if (!$isPassivePoll || !isset($_SESSION['last_activity'])) {
+        $_SESSION['last_activity'] = $now;
+    }
 }
